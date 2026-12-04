@@ -47,6 +47,12 @@ def test_screenshot(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
     assert size > 10_000  # a real screen dump is tens of kilobytes
 
 
+def test_screenshot_with_text(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
+    target = scope.screenshot(tmp_path / "scope_screen_text.png", text="messknecht: CH1 = probe comp")
+    print(f"\nScreenshot saved to {target} - please confirm the note is in the image (and gone from the screen)")
+    assert target.read_bytes().startswith(b"\x89PNG")
+
+
 def test_waveform_to_csv(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
     target = scope.save_waveform_csv(tmp_path / "scope_waveform.csv", channels=[1], points=1000)
     lines = target.read_text().splitlines()
