@@ -1,0 +1,33 @@
+# Codecov configuration - https://docs.codecov.com/docs/codecovyml-reference
+#
+# Flags:
+#   unit         - uploaded by CI (.github/workflows/ci.yml) on every push/PR
+#   lab-<instr>  - uploaded from the bench (hatch run codecov:upload-lab) after
+#                  a lab run; carried forward, so CI commits keep the last lab result
+
+coverage:
+  status:
+    # Tracking only - coverage changes never fail a PR.
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+flag_management:
+  default_rules:
+    carryforward: false
+  individual_flags:
+    - name: lab-scope
+      paths: [src/]
+      carryforward: true
+    - name: lab-dmm
+      paths: [src/]
+      carryforward: true
+    - name: lab-psu
+      paths: [src/]
+      carryforward: true
+    - name: lab-wfg
+      paths: [src/]
+      carryforward: true

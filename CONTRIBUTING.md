@@ -49,7 +49,10 @@ def process_data(items: list[str]) -> dict[str, int]:
   coverage on every push to `master` and every pull request. The coverage report
   is shown in the job summary and uploaded to
   [Codecov](https://codecov.io/gh/PaulBichl/messknecht). The lab tests skip in
-  CI, so the coverage number reflects only the unit tests.
+  CI, so the coverage number reflects only the unit tests. Lab coverage is
+  uploaded from the bench under separate flags. See "Testing" in the
+  [developer guide](./docs/developer-guide.md#testing).
+- After a lab session, commit the updated `lab-results/` folder.
 - Place unit tests in `tests/unit/`
 - Use descriptive test names: `test_function_name_case`
 - Add tests for new features
