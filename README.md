@@ -1,5 +1,8 @@
 # messknecht
 
+[![CI](https://github.com/PaulBichl/messknecht/actions/workflows/ci.yml/badge.svg)](https://github.com/PaulBichl/messknecht/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/PaulBichl/messknecht/graph/badge.svg)](https://codecov.io/gh/PaulBichl/messknecht)
+
 Lab automation: Python instrument drivers on top of [pyvisa](https://pyvisa.readthedocs.io/).
 
 Supported instruments:
