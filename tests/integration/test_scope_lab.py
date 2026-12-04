@@ -92,5 +92,14 @@ def test_set_date_time(scope: KeysightDSOX3000T) -> None:
     print("\nScope clock set to this PC's time - please check the time shown on the scope screen")
 
 
+def test_annotation(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
+    scope.show_annotation("messknecht: CH1 = probe comp")
+    try:
+        target = scope.screenshot(tmp_path / "scope_annotation.png")
+    finally:
+        scope.hide_annotation()
+    print(f"\nScreenshot saved to {target} - please confirm the note is in the image (and gone from the screen)")
+
+
 def test_no_pending_instrument_errors(scope: KeysightDSOX3000T) -> None:
     scope.check_errors()
