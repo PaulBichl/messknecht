@@ -48,6 +48,10 @@ from messknecht.core.simulation import SimulationBackend
 
 #: Timeout used for acquisition-dependent transfers (digitize can take a while).
 TRANSFER_TIMEOUT_MS = 30000.0
+#: Number of on-screen annotation text boxes (``:DISPlay:ANNotation<n>``).
+ANNOTATION_COUNT = 10
+#: Maximum length of an annotation text.
+ANNOTATION_MAX_LENGTH = 254
 
 _POINTS_MODES = {"NORMAL": "NORMal", "MAXIMUM": "MAXimum", "RAW": "RAW"}
 _IMAGE_FORMATS = {".png": "PNG", ".bmp": "BMP"}
@@ -355,6 +359,27 @@ class KeysightDSOX3000TLowLevel(VisaInstrument):
     def set_inksaver(self, on: bool) -> None:
         """``:HARDcopy:INKSaver {ON|OFF}`` - OFF gives non-inverted screenshots."""
         self.write(f":HARDcopy:INKSaver {scpi_bool(on)}")
+
+    @staticmethod
+    def _annotation(annotation: int) -> str:
+        if not 1 <= annotation <= ANNOTATION_COUNT:
+            msg = f"Annotation must be 1..{ANNOTATION_COUNT}, got {annotation}"
+            raise ValueError(msg)
+        return f"ANNotation{annotation}"
+
+    def set_annotation_display(self, annotation: int, on: bool) -> None:
+        """``:DISPlay:ANNotation<n> {ON|OFF}`` - show the annotation text box n on screen."""
+        self.write(f":DISPlay:{self._annotation(annotation)} {scpi_bool(on)}")
+
+    def set_annotation_text(self, annotation: int, text: str) -> None:
+        """``:DISPlay:ANNotation<n>:TEXT <string>`` - annotation text (at most 254 characters)."""
+        if '"' in text:
+            msg = f"An annotation must not contain double quotes, got {text!r}"
+            raise ValueError(msg)
+        if len(text) > ANNOTATION_MAX_LENGTH:
+            msg = f"An annotation is at most {ANNOTATION_MAX_LENGTH} characters, got {len(text)}"
+            raise ValueError(msg)
+        self.write(f':DISPlay:{self._annotation(annotation)}:TEXT "{text}"')
 
     def read_screen_image(self, format_: str = "PNG", palette: str = "COLor") -> bytes:
         """``:DISPlay:DATA? <format>,<palette>`` - screen image as binary block."""
@@ -707,13 +732,25 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
 
     # -- screenshot ---------------------------------------------------------------------
 
-    def screenshot(self, path: str | Path, palette: str = "color", inksaver: bool = False) -> Path:
+    def screenshot(
+        self,
+        path: str | Path,
+        palette: str = "color",
+        inksaver: bool = False,
+        text: str | None = None,
+        annotation: int = 1,
+    ) -> Path:
         """Save a screenshot of the scope display to a file on this PC.
 
         Args:
             path: Target file; the suffix selects the format (``.png`` or ``.bmp``).
             palette: ``"color"`` or ``"grayscale"``.
             inksaver: Inverted (white background) image when True.
+            text: Optional note shown on screen for this screenshot, e.g. to
+                describe the setup (at most 254 characters, no double quotes).
+                The annotation is hidden again afterwards.
+            annotation: Annotation text box (1..10) used for ``text``; its
+                previous content is overwritten.
 
         Returns:
             The written path.
@@ -730,8 +767,16 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
             raise ValueError(msg)
         lowlevel = self._lowlevel
         lowlevel.set_inksaver(inksaver)
-        with lowlevel.temporary_timeout(TRANSFER_TIMEOUT_MS):
-            data = lowlevel.read_screen_image(image_format, palette_keyword)
+        if text is not None:
+            lowlevel.set_annotation_text(annotation, text)
+            lowlevel.set_annotation_display(annotation, True)
+            lowlevel.wait_for_operation_complete()  # let the display show the text first
+        try:
+            with lowlevel.temporary_timeout(TRANSFER_TIMEOUT_MS):
+                data = lowlevel.read_screen_image(image_format, palette_keyword)
+        finally:
+            if text is not None:
+                lowlevel.set_annotation_display(annotation, False)
         file_path.write_bytes(data)
         self.check_errors()
         return file_path
