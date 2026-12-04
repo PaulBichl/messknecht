@@ -45,6 +45,11 @@ def process_data(items: list[str]) -> dict[str, int]:
 
 ## Testing
 
+- CI (`.github/workflows/ci.yml`) runs lint, type check and the unit tests with
+  coverage on every push to `master` and every pull request. The coverage report
+  is shown in the job summary and uploaded to
+  [Codecov](https://codecov.io/gh/PaulBichl/messknecht). The lab tests skip in
+  CI, so the coverage number reflects only the unit tests.
 - Place unit tests in `tests/unit/`
 - Use descriptive test names: `test_function_name_case`
 - Add tests for new features
