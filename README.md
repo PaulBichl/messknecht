@@ -1,5 +1,7 @@
 # messknecht
 
+[![PyPI](https://img.shields.io/pypi/v/messknecht)](https://pypi.org/project/messknecht/)
+
 Lab automation: Python instrument drivers on top of [pyvisa](https://pyvisa.readthedocs.io/).
 
 Supported instruments:
@@ -20,7 +22,7 @@ Supported instruments:
 ## Installation
 
 ```bash
-pip install .
+pip install messknecht
 ```
 
 plus a VISA backend (Keysight IO Libraries / NI-VISA, or `pip install pyvisa-py`).
