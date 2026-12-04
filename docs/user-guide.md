@@ -183,6 +183,10 @@ Notes:
   `setup_channel(1, scale=0.5, coupling="dc", label="VOUT")`, `setup_timebase(scale=1e-3)`,
   `setup_edge_trigger(source=1, level=0.5, slope="positive")`, `autoscale()`,
   `run()/stop()/single()/digitize()`.
+- `initialize(..., option_string="set_date_time=true")` (or `SetDateTime=true`)
+  sets the scope clock to this PC's local time after connecting, so the time
+  stamps on screen and in screenshots are right. `scope.set_date_time()` does
+  the same at any time; pass a `datetime` to set a specific moment.
 - `scope.installed_options` lists the installed licenses (e.g. `WAVEGEN`,
   `MEMUP`). Digital channels need the `MSO` license and are not wrapped.
 

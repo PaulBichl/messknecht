@@ -87,5 +87,10 @@ def test_installed_options(scope: KeysightDSOX3000T) -> None:
     assert all(option != "0" for option in options)
 
 
+def test_set_date_time(scope: KeysightDSOX3000T) -> None:
+    scope.set_date_time()
+    print("\nScope clock set to this PC's time - please check the time shown on the scope screen")
+
+
 def test_no_pending_instrument_errors(scope: KeysightDSOX3000T) -> None:
     scope.check_errors()
