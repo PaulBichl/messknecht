@@ -142,6 +142,7 @@ with KeysightDSOX3000T() as scope:
 
     scope.save_waveform_csv("wave.csv", channels=[1, 2], points=2000)
     scope.screenshot("screen.png")                  # .png or .bmp
+    scope.screenshot("setup.png", text="CH1: VOUT, CH2: VIN")  # note in the image
 
     print(scope.measure_vpp(1), scope.measure_frequency(1))
 ```
@@ -183,6 +184,9 @@ Notes:
   `setup_channel(1, scale=0.5, coupling="dc", label="VOUT")`, `setup_timebase(scale=1e-3)`,
   `setup_edge_trigger(source=1, level=0.5, slope="positive")`, `autoscale()`,
   `run()/stop()/single()/digitize()`.
+- `screenshot(..., text="...")` shows a note on screen for the capture (e.g. to
+  document the setup) and hides it again afterwards; it uses annotation box 1,
+  pick another with `annotation=2..10`.
 - `scope.installed_options` lists the installed licenses (e.g. `WAVEGEN`,
   `MEMUP`). Digital channels need the `MSO` license and are not wrapped.
 

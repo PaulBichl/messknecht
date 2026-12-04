@@ -211,3 +211,29 @@ def test_measure_delay_invalid_definition(sim_scope: KeysightDSOX3000T) -> None:
         sim_scope.measure_delay(1, 2, slope1="up")
     with pytest.raises(ValueError, match="threshold"):
         sim_scope.measure_delay(1, 2, threshold2="50%")
+
+
+def test_screenshot_with_text(sim_scope: KeysightDSOX3000T, tmp_path: Path) -> None:
+    sim_scope.screenshot(tmp_path / "screen.png", text="CH1: VOUT, 10:1 probe", annotation=3)
+    log = _log(sim_scope)
+    text_index = log.index(':DISPlay:ANNotation3:TEXT "CH1: VOUT, 10:1 probe"')
+    on_index = log.index(":DISPlay:ANNotation3 1")
+    capture_index = next(i for i, entry in enumerate(log) if entry.startswith(":DISPlay:DATA?"))
+    off_index = log.index(":DISPlay:ANNotation3 0")
+    assert text_index < on_index < capture_index < off_index
+
+
+def test_screenshot_without_text_leaves_annotations(sim_scope: KeysightDSOX3000T, tmp_path: Path) -> None:
+    sim_scope.screenshot(tmp_path / "screen.png")
+    assert not any("ANNotation" in entry for entry in _log(sim_scope))
+
+
+@pytest.mark.parametrize(
+    ("text", "annotation", "match"),
+    [('say "hi"', 1, "double quotes"), ("x" * 255, 1, "254"), ("ok", 11, "Annotation")],
+)
+def test_screenshot_text_rejects_invalid(
+    sim_scope: KeysightDSOX3000T, tmp_path: Path, text: str, annotation: int, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim_scope.screenshot(tmp_path / "screen.png", text=text, annotation=annotation)
