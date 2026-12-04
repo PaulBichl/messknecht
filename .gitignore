@@ -40,6 +40,8 @@ htmlcov/
 .cache
 nosetests.xml
 coverage.xml
+coverage-lab.xml
+.lab-run.json
 *.cover
 *.py,cover
 .hypothesis/

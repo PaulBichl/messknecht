@@ -78,6 +78,11 @@ clean = [
 # Runs pytest (testing framework)
 test = "pytest {args:tests}"
 
+# Runs the lab tests against real instruments with coverage, e.g.
+# `hatch run lab --scope "USB0::...::INSTR" --confirm`. Results go to lab-results/
+# (commit them), coverage to coverage-lab.xml (upload: `hatch run codecov:upload-lab`).
+lab = "pytest tests/integration -s --cov=src --cov-report=term --cov-report=xml:coverage-lab.xml {args}"
+
 # Runs mypy. Includes tests/ and examples/: neither the lab tests nor the
 # examples run without hardware, so mypy is what catches a wrong driver method
 # or keyword argument in them.
@@ -97,6 +102,14 @@ update-precommit = [
     "pre-commit autoupdate --freeze",
     "pre-commit install",
 ]
+
+# Codecov uploader for the lab coverage (kept out of the default env)
+[tool.hatch.envs.codecov]
+skip-install = true
+dependencies = ["codecov-cli"]
+
+[tool.hatch.envs.codecov.scripts]
+upload-lab = "python tools/upload_lab_coverage.py {args}"
 
 [tool.hatch.envs.all]
 dev-mode = true  # local usage -> editable
