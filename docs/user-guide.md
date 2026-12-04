@@ -15,10 +15,10 @@ Complete runnable scripts live in [`examples/`](../examples) — they are the fa
 ## Installation
 
 ```bash
-pip install .
+pip install messknecht
 ```
 
-You also need a VISA backend, one of:
+(or `pip install .` from a checkout of the repository). You also need a VISA backend, one of:
 
 - Keysight IO Libraries or NI-VISA (recommended in the lab), or
 - the pure Python backend: `pip install pyvisa-py` (then pass `visa_library=@py`, see below).

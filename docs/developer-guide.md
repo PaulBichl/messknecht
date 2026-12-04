@@ -226,3 +226,18 @@ Style rules worth knowing (ruff enforces them): `from __future__ import
 annotations` in every file, exception messages assigned to a variable before
 raising (`EM101/102`), typing-only imports inside `if TYPE_CHECKING:`, sorted
 `__all__`, no relative parent imports.
+
+## Releasing
+
+Releases go to [PyPI](https://pypi.org/project/messknecht/) through
+`.github/workflows/release.yml` (PyPI trusted publishing, no API token):
+
+1. Bump `__version__` in `src/messknecht/__init__.py` and merge to `master`.
+2. Create a GitHub release with a tag that matches the version (`v0.2.0` for `0.2.0`).
+3. The workflow checks that the tag matches the version, runs the tests,
+   builds the sdist and wheel (`hatch build`), and uploads them.
+
+One-time setup: on PyPI, add a *pending trusted publisher* for the project
+`messknecht` (owner `PaulBichl`, repository `messknecht`, workflow
+`release.yml`, environment `pypi`), and create the environment `pypi` under
+the GitHub repository settings → Environments.
