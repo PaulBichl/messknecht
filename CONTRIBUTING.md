@@ -45,8 +45,8 @@ def process_data(items: list[str]) -> dict[str, int]:
 
 ## Testing
 
-- After a lab session (`hatch run lab ... --camera`) and the review of its
-  webcam checks by Claude Code, commit the updated `lab-results/` folder. See "Testing" in the [developer guide](./docs/developer-guide.md#testing).
+- After a lab session and its webcam sign-off, commit `lab-results/` (the
+  photos in `.lab-photos/` stay local). See "Testing" in the [developer guide](./docs/developer-guide.md#testing).
 - Place unit tests in `tests/unit/`
 - Use descriptive test names: `test_function_name_case`
 - Add tests for new features

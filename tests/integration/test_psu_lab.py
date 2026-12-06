@@ -48,7 +48,7 @@ def test_voltage_setpoint_roundtrip(psu: TTiPL303QMD) -> None:
     assert readback == pytest.approx(1.5, abs=0.01)
 
 
-def test_output_voltage_readback(psu: TTiPL303QMD, camera_check: Callable[..., None]) -> None:
+def test_output_voltage_readback(psu: TTiPL303QMD, camera_check: Callable[[str], None]) -> None:
     """Set 5 V on channel 1, enable the output and measure it (open circuit)."""
     psu.ch1.configure(voltage=5.0, current_limit=0.05)
     psu.ch1.output = True

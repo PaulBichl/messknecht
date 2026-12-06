@@ -37,7 +37,7 @@ def test_identification(wfg: Keysight33500B) -> None:
     assert "335" in idn
 
 
-def test_sine_output(wfg: Keysight33500B, camera_check: Callable[..., None]) -> None:
+def test_sine_output(wfg: Keysight33500B, camera_check: Callable[[str], None]) -> None:
     wfg.configure_sine(frequency=1e3, amplitude=1.0, offset=0.0)
     wfg.output(True)
     frequency = wfg.lowlevel.get_frequency(1)
@@ -47,7 +47,7 @@ def test_sine_output(wfg: Keysight33500B, camera_check: Callable[..., None]) -> 
     camera_check("Scope (fed by the generator): a 1 kHz sine of about 1 Vpp?")
 
 
-def test_square_with_duty_cycle(wfg: Keysight33500B, camera_check: Callable[..., None]) -> None:
+def test_square_with_duty_cycle(wfg: Keysight33500B, camera_check: Callable[[str], None]) -> None:
     wfg.configure_square(frequency=2e3, amplitude=2.0, duty_cycle=25.0)
     wfg.output(True)
     print("\n2 kHz / 2 Vpp square with 25 % duty cycle on CH1 - confirm on the scope")
@@ -55,7 +55,7 @@ def test_square_with_duty_cycle(wfg: Keysight33500B, camera_check: Callable[...,
     camera_check("Scope (fed by the generator): a 2 kHz square wave, about 2 Vpp, high for 25 % of each period?")
 
 
-def test_arbitrary_waveform(wfg: Keysight33500B, camera_check: Callable[..., None]) -> None:
+def test_arbitrary_waveform(wfg: Keysight33500B, camera_check: Callable[[str], None]) -> None:
     """A 100-point 'sine + 3rd harmonic' arb played at 100 kSa/s (1 kHz repetition)."""
     values = [math.sin(2.0 * math.pi * i / 100.0) + 0.3 * math.sin(6.0 * math.pi * i / 100.0) for i in range(100)]
     wfg.load_arbitrary(values, name="MESSTEST", sample_rate=100e3, amplitude=1.0, offset=0.0)
@@ -80,7 +80,7 @@ def test_phase(wfg: Keysight33500B) -> None:
     assert wfg.get_phase() == pytest.approx(0.0)
 
 
-def test_sweep(wfg: Keysight33500B, camera_check: Callable[..., None]) -> None:
+def test_sweep(wfg: Keysight33500B, camera_check: Callable[[str], None]) -> None:
     wfg.configure_sine(amplitude=1.0)
     wfg.configure_sweep(start=1e3, stop=10e3, time=1.0)
     wfg.output(True)
@@ -91,7 +91,7 @@ def test_sweep(wfg: Keysight33500B, camera_check: Callable[..., None]) -> None:
     assert wfg.lowlevel.query_bool("SOURce1:SWEep:STATe?") is False
 
 
-def test_burst(wfg: Keysight33500B, camera_check: Callable[..., None]) -> None:
+def test_burst(wfg: Keysight33500B, camera_check: Callable[[str], None]) -> None:
     wfg.configure_sine(frequency=1e3, amplitude=1.0)
     wfg.configure_burst(cycles=5, period=10e-3)
     wfg.output(True)

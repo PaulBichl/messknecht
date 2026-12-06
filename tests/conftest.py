@@ -24,8 +24,7 @@ from tests.lab_results import LabSession, MethodTracer, git_state, lab_instrumen
 from tests.lab_webcam import Webcam
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator, Sequence
-    from pathlib import Path
+    from collections.abc import Callable, Generator, Iterator
 
     from messknecht import InstrumentApplication
 
@@ -48,8 +47,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         const=0,
         default=None,
         metavar="INDEX",
-        help="photograph the instrument under test at every camera_check() for a later review "
-        "(webcam INDEX, default 0 = built-in camera)",
+        help="photograph the instrument under test at every camera_check() (webcam INDEX, default 0)",
     )
 
 
@@ -130,23 +128,14 @@ def record_lab_identity(request: pytest.FixtureRequest, instrument: InstrumentAp
 
 
 @pytest.fixture
-def camera_check(request: pytest.FixtureRequest) -> Callable[..., None]:
-    """Webcam check: photograph the instrument under test for a later review by Claude Code.
+def camera_check(request: pytest.FixtureRequest) -> Callable[[str], None]:
+    """``camera_check("Scope: 1 kHz sine on CH1?")``: photograph the instrument (``--camera``) for a sign-off."""
 
-    ``camera_check(question, files=(), settle_s=1.0)``: ``question`` says what the
-    photo must show, with the expected values, so it can be judged from the
-    photo alone (``"Scope: 1 kHz / 1 Vpp sine on CH1?"``); ``files`` (e.g. a
-    screenshot) are reviewed along with it; ``settle_s`` lets the display
-    update first. Without ``--camera`` only the question is recorded. The test
-    goes on right away - the verdict comes with the review
-    (``hatch run lab-review``).
-    """
-
-    def check(question: str, files: Sequence[Path] = (), settle_s: float = 1.0) -> None:
+    def check(question: str) -> None:
         camera = request.config.stash.get(_WEBCAM, None)
         if camera is not None:
-            time.sleep(settle_s)
-        request.config.stash[_LAB_SESSION].take_check(request.node.nodeid, question, files, camera)
+            time.sleep(1.0)  # let the display update
+        request.config.stash[_LAB_SESSION].take_check(request.node.nodeid, question, camera)
 
     return check
 

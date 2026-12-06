@@ -1,12 +1,6 @@
-"""Webcam photos of the instrument under test, taken at the lab tests' check points.
+"""Webcam photos for the lab tests' ``camera_check()`` (``--camera``).
 
-Lab runs with ``--camera [INDEX]`` photograph the bench at every
-``camera_check("...")`` (see ``tests/lab_results.py``); Claude Code reviews the
-photos afterwards (``hatch run lab-review``).
-
-Aim the camera before a lab run - this saves a test photo::
-
-    hatch run lab-camera [--camera INDEX] [--out photo.jpg]
+Aim the camera first: ``hatch run lab-camera [--camera INDEX]`` saves a test photo.
 """
 
 from __future__ import annotations
@@ -71,7 +65,7 @@ class Webcam:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Take a test photo to aim the lab webcam.")
     parser.add_argument("--camera", type=int, default=0, help="camera index (default 0, the built-in camera)")
-    parser.add_argument("--out", type=Path, default=Path("lab-camera.jpg"), help="photo file (default lab-camera.jpg)")
+    parser.add_argument("--out", type=Path, default=Path(".lab-photos/aim.jpg"), help="photo file")
     args = parser.parse_args(argv)
     camera = Webcam(args.camera)
     try:

@@ -41,13 +41,12 @@ def test_identification(scope: KeysightDSOX3000T) -> None:
     assert "3014T" in idn or "DSO-X" in idn
 
 
-def test_screenshot(scope: KeysightDSOX3000T, tmp_path: Path, camera_check: Callable[..., None]) -> None:
+def test_screenshot(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
     target = scope.screenshot(tmp_path / "scope_screen.png")
     size = target.stat().st_size
     print(f"\nScreenshot saved to {target} ({size} bytes)")
     assert target.read_bytes().startswith(b"\x89PNG")
     assert size > 10_000  # a real screen dump is tens of kilobytes
-    camera_check("Scope: does the attached screenshot show the same traces and settings as the scope screen?", [target])
 
 
 def test_waveform_to_csv(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
@@ -61,7 +60,7 @@ def test_waveform_to_csv(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
     assert 100 <= len(lines) - 1 <= 1000
 
 
-def test_waveform_measurement(scope: KeysightDSOX3000T, camera_check: Callable[..., None]) -> None:
+def test_waveform_measurement(scope: KeysightDSOX3000T, camera_check: Callable[[str], None]) -> None:
     vpp = scope.measure_vpp(1)
     frequency = scope.measure_frequency(1)
     print(f"\nCH1 measurements: Vpp={vpp:.4g} V, f={frequency:.6g} Hz (please sanity check)")
@@ -69,7 +68,7 @@ def test_waveform_measurement(scope: KeysightDSOX3000T, camera_check: Callable[.
     camera_check(f"Scope: is the CH1 signal about {vpp:.3g} Vpp at about {frequency:.4g} Hz?")
 
 
-def test_more_measurements(scope: KeysightDSOX3000T, camera_check: Callable[..., None]) -> None:
+def test_more_measurements(scope: KeysightDSOX3000T, camera_check: Callable[[str], None]) -> None:
     vmax, vmin = scope.measure_vmax(1), scope.measure_vmin(1)
     print(
         f"\nCH1: Vrms={scope.measure_vrms(1):.4g} V, Vmax={vmax:.4g} V, "
@@ -82,7 +81,7 @@ def test_more_measurements(scope: KeysightDSOX3000T, camera_check: Callable[...,
     camera_check(f"Scope: does the CH1 signal go from about {vmin:.3g} V to about {vmax:.3g} V?")
 
 
-def test_channel_label(scope: KeysightDSOX3000T, camera_check: Callable[..., None]) -> None:
+def test_channel_label(scope: KeysightDSOX3000T, camera_check: Callable[[str], None]) -> None:
     scope.setup_channel(1, label="MESSKNECHT")
     print("\nCH1 label set to 'MESSKNECHT' - please check the scope screen")
     camera_check("Scope: is CH1 labelled 'MESSKNECHT' on the screen?")
@@ -94,7 +93,7 @@ def test_installed_options(scope: KeysightDSOX3000T) -> None:
     assert all(option != "0" for option in options)
 
 
-def test_set_date_time(scope: KeysightDSOX3000T, camera_check: Callable[..., None]) -> None:
+def test_set_date_time(scope: KeysightDSOX3000T, camera_check: Callable[[str], None]) -> None:
     scope.set_date_time()
     now = datetime.now()
     print("\nScope clock set to this PC's time - please check the time shown on the scope screen")

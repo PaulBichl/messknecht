@@ -208,20 +208,10 @@ match the manual.
     `lab-results/README.md` is regenerated as a table. Commit both; the git
     history is the lab log. A commit suffix `-dirty` means the run was on
     uncommitted changes.
-  - *Webcam checks*: lab tests call the `camera_check("...")` fixture where
-    only a look at the bench can tell (a waveform on the scope, a display
-    reading). With `--camera [INDEX]` the run photographs the instrument
-    under test (default: the laptop's built-in camera, index 0) and saves the
-    photo and any attached files (`camera_check(question, [screenshot])`) to
-    `lab-results/evidence/`, marked *pending*; nobody has to sit at the
-    bench. Afterwards Claude Code reviews the pending checks - looks at each
-    photo and records yes/no with a reason (`hatch run lab-review`, skill
-    `.claude/skills/lab-review`). A "no" shows in the summary, and that test
-    no longer counts for the driver-method table. Write the question so it
-    can be judged from the photo alone, with the expected values
-    (`f"Scope: is CH1 about {vpp:.3g} Vpp?"`). Aim the camera first with
-    `hatch run lab-camera` (saves a test photo) and run one instrument per
-    session, as the camera sees only the one it points at.
+  - *Webcam sign-off*: with `--camera`, `camera_check("Scope: ~1 Vpp sine?")`
+    photographs the instrument under test into `.lab-photos/` (never
+    committed). Claude Code then signs each check off yes/no ("review the lab
+    results"); only the verdict is recorded.
   - *Driver methods run on hardware*: while lab tests run, the driver modules
     are traced (coverage.py, one context per test). Each lab test's entry lists
     the public driver methods it executed on the instrument, and the README
@@ -250,7 +240,7 @@ match the manual.
 | `hatch run test` | pytest (unit + auto-skipping integration) |
 | `hatch run lab --<instrument> <resource> [--camera]` | lab tests on real instruments, updates `lab-results/` |
 | `hatch run lab-camera` | test photo to aim the lab webcam |
-| `hatch run lab-review [list --all \| record ...]` | review the webcam checks (Claude Code) |
+| `hatch run lab-review` | list / sign off the webcam checks (Claude Code) |
 | `hatch run style` | ruff lint (rule set in `pyproject.toml`) |
 | `hatch run type` | mypy on `src/`, `tests/` and `examples/` |
 | `hatch run fix` | pre-commit incl. ruff autofix |

@@ -125,128 +125,76 @@ def test_method_tracer_attributes_methods_to_tests(sim_scope: KeysightDSOX3000T)
 
 
 class FakeCamera:
-    def __init__(self) -> None:
-        self.photos: list[Path] = []
-
     def photo(self, path: Path) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"jpeg")
-        self.photos.append(path)
         return path
 
 
-def _checked_run(results_dir: Path, tmp_path: Path) -> LabSession:
-    """A lab run in which test_screenshot took two webcam checks, the second with the screenshot attached."""
-    screenshot = tmp_path / "scope_screen.png"
-    screenshot.write_bytes(b"png")
+def _checked_run(tmp_path: Path) -> Path:
+    """A lab run in which test_screenshot took two webcam checks; returns the results folder."""
+    results_dir, photos_dir = tmp_path / "lab-results", tmp_path / ".lab-photos"
     session = _session()
     _run(session, SCOPE_TEST, ("setup", "passed"), ("call", "passed"))
     session.tests[SCOPE_TEST].methods = ["KeysightDSOX3000T.screenshot"]
-    camera = FakeCamera()
-    session.take_check(SCOPE_TEST, "Scope: 1 kHz sine on CH1?", camera=camera, results_dir=results_dir)
-    session.take_check(SCOPE_TEST, "Screenshot matches the screen?", [screenshot], camera, results_dir)
+    session.take_check(SCOPE_TEST, "Scope: 1 kHz sine on CH1?", FakeCamera(), photos_dir)
+    session.take_check(SCOPE_TEST, "Scope: ~1 Vpp?", FakeCamera(), photos_dir)
     session.write("a" * 40, False, results_dir)
-    return session
+    return results_dir
 
 
-def test_take_check_saves_photo_and_files(tmp_path: Path) -> None:
-    results_dir = tmp_path / "lab-results"
-    _checked_run(results_dir, tmp_path)
+def test_take_check_photo_stays_out_of_the_results(tmp_path: Path) -> None:
+    results_dir = _checked_run(tmp_path)
     entry = json.loads((results_dir / "scope.json").read_text(encoding="utf-8"))["tests"]["test_screenshot"]
     assert entry["checks"] == [
-        {
-            "question": "Scope: 1 kHz sine on CH1?",
-            "photo": "evidence/scope/test_screenshot-1.jpg",
-            "files": [],
-            "verdict": None,
-            "reason": "",
-        },
-        {
-            "question": "Screenshot matches the screen?",
-            "photo": "evidence/scope/test_screenshot-2.jpg",
-            "files": ["evidence/scope/test_screenshot-2-scope_screen.png"],
-            "verdict": None,
-            "reason": "",
-        },
+        {"question": "Scope: 1 kHz sine on CH1?", "photo": "scope/test_screenshot-1.jpg", "verdict": None},
+        {"question": "Scope: ~1 Vpp?", "photo": "scope/test_screenshot-2.jpg", "verdict": None},
     ]
-    assert (results_dir / "evidence/scope/test_screenshot-2-scope_screen.png").read_bytes() == b"png"
+    assert (tmp_path / ".lab-photos/scope/test_screenshot-1.jpg").exists()
+    assert not list(results_dir.rglob("*.jpg"))
     summary = (results_dir / "README.md").read_text(encoding="utf-8")
-    assert "**2 webcam check(s) pending review**" in summary
-    assert "📷 pending [1](evidence/scope/test_screenshot-1.jpg) [2](evidence/scope/test_screenshot-2.jpg)" in summary
+    assert "**2 webcam check(s) pending**" in summary
+    assert "| `test_screenshot` | ✅ passed | 📷 pending |" in summary
 
 
-def test_take_check_without_camera(tmp_path: Path) -> None:
+def test_take_check_without_camera() -> None:
     session = _session()
-    session.take_check(SCOPE_TEST, "Scope: 1 kHz sine on CH1?", results_dir=tmp_path)
-    assert session.tests[SCOPE_TEST].checks[0]["photo"] is None
-    assert not any(tmp_path.iterdir())
+    session.take_check(SCOPE_TEST, "Scope: 1 kHz sine on CH1?", None)
+    assert session.tests[SCOPE_TEST].checks == [{"question": "Scope: 1 kHz sine on CH1?", "photo": None, "verdict": None}]
 
 
-def test_take_check_only_in_lab_tests(tmp_path: Path) -> None:
+def test_take_check_only_in_lab_tests() -> None:
     with pytest.raises(ValueError, match="only for lab tests"):
-        _session().take_check("tests/unit/test_x.py::test_y", "?", results_dir=tmp_path)
-
-
-def test_rerun_replaces_old_evidence(tmp_path: Path) -> None:
-    results_dir = tmp_path / "lab-results"
-    _checked_run(results_dir, tmp_path)
-    rerun = _session()
-    _run(rerun, SCOPE_TEST, ("setup", "passed"), ("call", "passed"))
-    rerun.take_check(SCOPE_TEST, "Scope: 1 kHz sine on CH1?", camera=FakeCamera(), results_dir=results_dir)
-    rerun.write("b" * 40, False, results_dir)
-    assert sorted(path.name for path in (results_dir / "evidence/scope").iterdir()) == ["test_screenshot-1.jpg"]
+        _session().take_check("tests/unit/test_x.py::test_y", "?", None)
 
 
 def test_record_verdicts(tmp_path: Path) -> None:
-    results_dir = tmp_path / "lab-results"
-    _checked_run(results_dir, tmp_path)
-    record_verdict("scope", "test_screenshot", 1, True, "CH1: sine, ~1 kHz", results_dir)
+    results_dir = _checked_run(tmp_path)
+    record_verdict("scope", "test_screenshot", 1, True, results_dir)
     summary = (results_dir / "README.md").read_text(encoding="utf-8")
-    assert "**1 webcam check(s) pending review**" in summary
+    assert "**1 webcam check(s) pending**" in summary
     assert "| `KeysightDSOX3000T.screenshot` | ✅ `test_screenshot` |" in summary
 
-    record_verdict("scope", "test_screenshot", 2, False, "Screenshot shows CH2 | not CH1", results_dir)
+    record_verdict("scope", "test_screenshot", 2, False, results_dir)
     summary = (results_dir / "README.md").read_text(encoding="utf-8")
-    assert "pending review" not in summary
-    assert "❌ no: Screenshot shows CH2 \\| not CH1 [1]" in summary
+    assert "pending" not in summary
+    assert "| `test_screenshot` | ✅ passed | ❌ no |" in summary
     # A rejected webcam check takes the test out of the driver-method table.
     assert "| `KeysightDSOX3000T.screenshot` | — never | |" in summary
     assert [(check.number, check.verdict) for check in checks(results_dir)] == [(1, "yes"), (2, "no")]
-
-
-@pytest.mark.parametrize(
-    ("number", "reason", "match"), [(3, "ok", "has no check 3"), (1, " ", "needs a reason")]
-)
-def test_record_verdict_rejects_invalid(tmp_path: Path, number: int, reason: str, match: str) -> None:
-    results_dir = tmp_path / "lab-results"
-    _checked_run(results_dir, tmp_path)
-    with pytest.raises(ValueError, match=match):
-        record_verdict("scope", "test_screenshot", number, True, reason, results_dir)
-
-
-def test_record_verdict_needs_photo(tmp_path: Path) -> None:
-    session = _session()
-    _run(session, SCOPE_TEST, ("setup", "passed"), ("call", "passed"))
-    session.take_check(SCOPE_TEST, "Scope: 1 kHz sine on CH1?", results_dir=tmp_path)
-    session.write("a" * 40, False, tmp_path)
-    with pytest.raises(ValueError, match="no photo"):
-        record_verdict("scope", "test_screenshot", 1, True, "ok", tmp_path)
+    with pytest.raises(ValueError, match="has no check 3"):
+        record_verdict("scope", "test_screenshot", 3, True, results_dir)
 
 
 def test_lab_review_lists_and_records(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    results_dir = tmp_path / "lab-results"
-    _checked_run(results_dir, tmp_path)
-    option = ["--results-dir", str(results_dir)]
-
+    option = ["--results-dir", str(_checked_run(tmp_path))]
     assert lab_review(option) == 0
     listing = capsys.readouterr().out
     assert "scope test_screenshot 1  [pending]" in listing
-    assert f"photo:    {results_dir / 'evidence/scope/test_screenshot-1.jpg'}" in listing
-    assert "file:     " in listing
+    assert "question: Scope: 1 kHz sine on CH1?" in listing
 
-    assert lab_review([*option, "record", "scope", "test_screenshot", "1", "yes", "sine, 1 kHz"]) == 0
-    assert lab_review([*option, "record", "scope", "test_screenshot", "2", "yes", "same traces"]) == 0
+    assert lab_review([*option, "record", "scope", "test_screenshot", "1", "yes"]) == 0
+    assert lab_review([*option, "record", "scope", "test_screenshot", "2", "no"]) == 0
     capsys.readouterr()
     assert lab_review(option) == 0
     assert capsys.readouterr().out.strip() == "No pending webcam checks."
-    assert lab_review([*option, "record", "scope", "test_screenshot", "9", "yes", "x"]) == 1

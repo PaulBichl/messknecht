@@ -35,7 +35,7 @@ def test_identification(dmm: Keysight34450A) -> None:
     assert "34450A" in idn
 
 
-def test_voltage_dc_continuous(dmm: Keysight34450A, camera_check: Callable[..., None]) -> None:
+def test_voltage_dc_continuous(dmm: Keysight34450A, camera_check: Callable[[str], None]) -> None:
     dmm.configure.voltage_dc()
     readings = [dmm.read() for _ in range(3)]
     print(f"\nDC voltage (auto range, continuous): {[f'{value:.6g} V' for value in readings]}")
