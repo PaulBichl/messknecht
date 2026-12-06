@@ -2,7 +2,7 @@
 
 Run with real hardware (nothing should be connected to the outputs)::
 
-    hatch run lab --psu "TCPIP0::192.168.125.22::9221::SOCKET" [--confirm]
+    hatch run lab --psu "TCPIP0::192.168.125.22::9221::SOCKET" [--camera]
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def test_voltage_setpoint_roundtrip(psu: TTiPL303QMD) -> None:
     assert readback == pytest.approx(1.5, abs=0.01)
 
 
-def test_output_voltage_readback(psu: TTiPL303QMD, confirm: Callable[[str], None]) -> None:
+def test_output_voltage_readback(psu: TTiPL303QMD, camera_check: Callable[..., None]) -> None:
     """Set 5 V on channel 1, enable the output and measure it (open circuit)."""
     psu.ch1.configure(voltage=5.0, current_limit=0.05)
     psu.ch1.output = True
@@ -58,7 +58,7 @@ def test_output_voltage_readback(psu: TTiPL303QMD, confirm: Callable[[str], None
     current = psu.ch1.measured_current
     print(f"\nCH1 output on: measured {measured:.3f} V / {current:.4f} A (please confirm on the display)")
     assert measured == pytest.approx(5.0, rel=0.05)
-    confirm("Does the PSU display show about 5 V on CH1 with the output on?")
+    camera_check(f"PSU: does CH1 show about {measured:.2f} V with its output on?")
 
     psu.ch1.output = False
     time.sleep(SETTLE_S)

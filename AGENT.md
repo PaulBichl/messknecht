@@ -123,6 +123,9 @@ functions (see `Keysight33500B.load_arbitrary` for the expected style).
   "--dmm")`, safe teardown (outputs off). They always talk to real
   instruments and skip without a resource - never add simulation branches
   to them; anything checkable without hardware belongs in a unit test.
+  Where only a look at the instrument can tell, they call
+  `camera_check("<self-contained question with expected values>")`; the photos
+  are reviewed later (skill `lab-review`).
 - Run everything without hardware: `hatch run test` (the lab tests skip).
 
 ## Commands

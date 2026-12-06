@@ -5,9 +5,16 @@ After a lab run, ``lab-results/<instrument>.json`` is updated and
 lab log. Per instrument the record holds:
 
 - **Lab tests**: the latest outcome of every lab test (date, commit, package
-  version, the instrument's ``*IDN?``, bench confirmation). A newer run
-  replaces only the entries of the tests it ran, so ``-k`` partial runs are
-  fine. Collected tests without a result yet are listed as ``not run``.
+  version, the instrument's ``*IDN?``). A newer run replaces only the entries
+  of the tests it ran, so ``-k`` partial runs are fine. Collected tests
+  without a result yet are listed as ``not run``.
+- **Webcam checks**: where only a look at the bench can tell (a waveform on
+  the scope, a display reading), a lab test calls ``camera_check("...")``.
+  With ``--camera`` the run photographs the instrument under test and saves
+  the photo (plus attached files, e.g. a screenshot) to
+  ``lab-results/evidence/``, marked *pending*. Claude Code reviews the pending
+  checks afterwards and records yes/no with a reason (``hatch run lab-review``,
+  skill ``.claude/skills/lab-review``). The run itself never waits for anyone.
 - **Driver methods**: while lab tests run, the driver modules are traced
   (coverage.py, one context per test). Each test entry lists the public driver
   methods it executed on the instrument, so the summary can show, per method,
@@ -25,21 +32,40 @@ import dataclasses
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
 
 import coverage
 
 import messknecht
 import messknecht.instruments
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = ROOT / "lab-results"
+EVIDENCE = "evidence"  #: photos and attached files, below RESULTS_DIR
+
+#: A record, test entry or check as stored in the JSON files.
+JsonDict = dict[str, Any]
 
 _LAB_FILE = re.compile(r"test_(?P<instrument>\w+)_lab")
 _OUTCOME_LABELS = {"passed": "✅ passed", "failed": "❌ failed"}
 _MAX_TESTS_LISTED = 3  #: per method in the summary (fixture code runs in every test)
+
+
+class Camera(Protocol):
+    """Takes the photo of a webcam check (``tests.lab_webcam.Webcam``)."""
+
+    def photo(self, path: Path) -> Path: ...
+
+
+def _file_stem(test: str) -> str:
+    return re.sub(r"[^\w.]", "_", test)
 
 
 def lab_instrument(path: Path) -> str | None:
@@ -155,7 +181,7 @@ class LabTest:
 
     instrument: str
     outcome: str = "not run"  #: ``passed``, ``failed``, ``skipped`` or ``not run``
-    confirmed: bool | None = None  #: bench confirmation; ``None`` if none was asked
+    checks: list[JsonDict] = dataclasses.field(default_factory=list)  #: webcam checks
     methods: list[str] = dataclasses.field(default_factory=list)  #: driver methods it ran
 
 
@@ -182,10 +208,42 @@ class LabSession:
         elif when == "call" and test.outcome == "not run":
             test.outcome = "passed"
 
-    def record_confirmation(self, nodeid: str, confirmed: bool) -> None:
+    def take_check(
+        self,
+        nodeid: str,
+        question: str,
+        files: Iterable[Path] = (),
+        camera: Camera | None = None,
+        results_dir: Path = RESULTS_DIR,
+    ) -> None:
+        """Record a webcam check: photograph the bench (if there is a camera) for a later review.
+
+        Args:
+            nodeid: The lab test.
+            question: What the reviewer must see in the photo; self-contained,
+                with the expected values (``"1 kHz / 1 Vpp sine on the scope?"``).
+            files: Files to review along with the photo (e.g. a screenshot);
+                copied next to the photo.
+            camera: ``None`` (no ``--camera``) records the question without a photo.
+            results_dir: Root of the lab results.
+        """
         test = self.tests.get(nodeid)
-        if test is not None:
-            test.confirmed = confirmed if test.confirmed is None else test.confirmed and confirmed
+        if test is None:
+            msg = f"camera_check() is only for lab tests (test_<instrument>_lab.py), not {nodeid}"
+            raise ValueError(msg)
+        check: JsonDict = {"question": question, "photo": None, "files": [], "verdict": None, "reason": ""}
+        if camera is not None:
+            stem = f"{_file_stem(nodeid.split('::', 1)[-1])}-{len(test.checks) + 1}"
+            folder = results_dir / EVIDENCE / test.instrument
+            photo = camera.photo(folder / f"{stem}.jpg")
+            check["photo"] = photo.relative_to(results_dir).as_posix()
+            copies = []
+            for file in files:
+                folder.mkdir(parents=True, exist_ok=True)
+                copy = shutil.copyfile(file, folder / f"{stem}-{Path(file).name}")
+                copies.append(copy.relative_to(results_dir).as_posix())
+            check["files"] = copies
+        test.checks.append(check)
 
     def record_methods(self, tracer: MethodTracer) -> None:
         """Stop ``tracer`` and store the driver methods each lab test ran."""
@@ -210,18 +268,19 @@ class LabSession:
         commit_label = commit[:12] + ("-dirty" if dirty else "")
         for instrument in instruments:
             path = results_dir / f"{instrument}.json"
-            record: dict[str, object] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            record: JsonDict = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
             if instrument in self.modules:
                 record["module"] = self.modules[instrument]
-            entries: dict[str, dict[str, object]] = record.setdefault("tests", {})  # type: ignore[assignment]
+            entries: dict[str, JsonDict] = record.setdefault("tests", {})
             for nodeid, test in self.tests.items():
                 if test.instrument != instrument:
                     continue
                 name = nodeid.split("::", 1)[-1]
                 if test.outcome in {"passed", "failed"}:
+                    _remove_old_evidence(results_dir / EVIDENCE / instrument, name, test.checks, results_dir)
                     entries[name] = {
                         "outcome": test.outcome,
-                        "confirmed": test.confirmed,
+                        "checks": test.checks,
                         "date": date,
                         "commit": commit_label,
                         "messknecht": messknecht.__version__,
@@ -234,37 +293,136 @@ class LabSession:
         write_summary(results_dir)
 
 
+def _remove_old_evidence(folder: Path, test: str, checks: list[JsonDict], results_dir: Path) -> None:
+    """Delete the evidence files of an earlier run of ``test`` (a rerun replaces them)."""
+    if not folder.is_dir():
+        return
+    keep = {check["photo"] for check in checks} | {file for check in checks for file in check["files"]}
+    for path in folder.glob(f"{_file_stem(test)}-*"):
+        if path.relative_to(results_dir).as_posix() not in keep:
+            path.unlink()
+
+
+# ---------------------------------------------------------------------------
+# Review of the webcam checks (hatch run lab-review)
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass
+class Check:
+    """One webcam check of a lab test, as stored in ``lab-results/<instrument>.json``."""
+
+    instrument: str
+    test: str
+    number: int  #: 1-based, in the order the test took them
+    question: str
+    photo: str | None  #: relative to the results folder
+    files: list[str]
+    verdict: str | None  #: ``"yes"``, ``"no"`` or ``None`` (pending)
+    reason: str
+
+
+def _load(results_dir: Path, instrument: str) -> JsonDict:
+    path = results_dir / f"{instrument}.json"
+    if not path.exists():
+        msg = f"No lab results for {instrument!r} in {results_dir}"
+        raise ValueError(msg)
+    record: JsonDict = json.loads(path.read_text(encoding="utf-8"))
+    return record
+
+
+def checks(results_dir: Path = RESULTS_DIR) -> list[Check]:
+    """All webcam checks of the latest lab runs, in instrument and test order."""
+    found = []
+    for path in sorted(results_dir.glob("*.json")):
+        entries: dict[str, JsonDict] = json.loads(path.read_text(encoding="utf-8")).get("tests", {})
+        for test, entry in sorted(entries.items()):
+            for number, check in enumerate(entry.get("checks", []), start=1):
+                found.append(
+                    Check(
+                        path.stem,
+                        test,
+                        number,
+                        check["question"],
+                        check["photo"],
+                        check["files"],
+                        check["verdict"],
+                        check["reason"],
+                    )
+                )
+    return found
+
+
+def record_verdict(
+    instrument: str, test: str, number: int, verdict: bool, reason: str, results_dir: Path = RESULTS_DIR
+) -> None:
+    """Store the review of a webcam check and regenerate the summary."""
+    record = _load(results_dir, instrument)
+    entries: dict[str, JsonDict] = record.get("tests", {})
+    test_checks: list[JsonDict] = entries.get(test, {}).get("checks", [])
+    if not 1 <= number <= len(test_checks):
+        msg = f"{instrument}/{test} has no check {number} (it has {len(test_checks)})"
+        raise ValueError(msg)
+    check = test_checks[number - 1]
+    if check["photo"] is None:
+        msg = f"{instrument}/{test} check {number} has no photo (the run was without --camera)"
+        raise ValueError(msg)
+    if not reason.strip():
+        msg = "A verdict needs a reason (what the photo shows)"
+        raise ValueError(msg)
+    check["verdict"] = "yes" if verdict else "no"
+    check["reason"] = reason.strip()
+    (results_dir / f"{instrument}.json").write_text(
+        json.dumps(record, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    write_summary(results_dir)
+
+
 # ---------------------------------------------------------------------------
 # Summary (README.md)
 # ---------------------------------------------------------------------------
 
 
-def _confirmed_label(value: object) -> str:
-    if value is None:
-        return "not asked"
-    return "yes" if value is True else "**no**"
+def _rejected(entry: JsonDict) -> bool:
+    return any(check["verdict"] == "no" for check in entry.get("checks", []))
 
 
-def _test_table(entries: dict[str, dict[str, object]]) -> list[str]:
-    lines = ["| Test | Result | Confirmed | Date | Commit |", "|---|---|---|---|---|"]
+def _check_label(entry: JsonDict) -> str:
+    test_checks: list[JsonDict] = entry.get("checks", [])
+    if not test_checks:
+        return ""
+    photos = [str(check["photo"]) for check in test_checks if check["photo"]]
+    if not photos:
+        return "no photo"
+    links = " ".join(f"[{number}]({photo})" for number, photo in enumerate(photos, start=1))
+    rejected = [check for check in test_checks if check["verdict"] == "no"]
+    if rejected:
+        reason = str(rejected[0]["reason"]).replace("|", "\\|")
+        return f"❌ no: {reason} {links}"
+    if any(check["verdict"] is None for check in test_checks):
+        return f"📷 pending {links}"
+    return f"✅ yes {links}"
+
+
+def _test_table(entries: dict[str, JsonDict]) -> list[str]:
+    lines = ["| Test | Result | Webcam check | Date | Commit |", "|---|---|---|---|---|"]
     for name, entry in sorted(entries.items()):
         outcome = str(entry["outcome"])
-        ran = outcome != "not run"
-        confirmed = _confirmed_label(entry.get("confirmed")) if ran else ""
         date = str(entry.get("date", ""))[:10]
         lines.append(
-            f"| `{name}` | {_OUTCOME_LABELS.get(outcome, outcome)} | {confirmed} | {date} | {entry.get('commit', '')} |"
+            f"| `{name}` | {_OUTCOME_LABELS.get(outcome, outcome)} | {_check_label(entry)} | {date} |"
+            f" {entry.get('commit', '')} |"
         )
     return lines
 
 
-def _method_table(module: str, entries: dict[str, dict[str, object]]) -> list[str]:
+def _method_table(module: str, entries: dict[str, JsonDict]) -> list[str]:
     tested_by: dict[str, list[str]] = {}
     last_date: dict[str, str] = {}
     for name, entry in sorted(entries.items()):
-        if entry["outcome"] != "passed":
+        if entry["outcome"] != "passed" or _rejected(entry):
             continue
-        for method in entry.get("methods", []):  # type: ignore[attr-defined]
+        for method in entry.get("methods", []):
             tested_by.setdefault(method, []).append(name)
             last_date[method] = max(last_date.get(method, ""), str(entry["date"])[:10])
     methods = list(driver_methods(module))
@@ -272,7 +430,7 @@ def _method_table(module: str, entries: dict[str, dict[str, object]]) -> list[st
     lines = [
         f"### Driver methods run on hardware: {tested} of {len(methods)}",
         "",
-        "| Method | Run on hardware by (passed lab tests) | Last run |",
+        "| Method | Run on hardware by (passed lab tests, webcam check not rejected) | Last run |",
         "|---|---|---|",
     ]
     for method in methods:
@@ -293,14 +451,17 @@ def write_summary(results_dir: Path = RESULTS_DIR) -> None:
         "# Lab results",
         "",
         "Generated by the lab tests (`hatch run lab --<instrument> <resource>`) - do not edit.",
-        "Per instrument: the latest bench result of every lab test (and whether the",
-        "person at the bench confirmed it, `--confirm`), and which driver methods",
+        "Per instrument: the latest bench result of every lab test, its webcam check",
+        "(a photo of the instrument, reviewed by Claude Code), and which driver methods",
         "passing lab tests actually ran on the instrument. The git history of this",
         "folder is the lab log.",
     ]
+    pending = sum(check.photo is not None and check.verdict is None for check in checks(results_dir))
+    if pending:
+        lines += ["", f"**{pending} webcam check(s) pending review** - ask Claude Code to review the lab results."]
     for path in sorted(results_dir.glob("*.json")):
         record = json.loads(path.read_text(encoding="utf-8"))
-        entries: dict[str, dict[str, object]] = record.get("tests", {})
+        entries: dict[str, JsonDict] = record.get("tests", {})
         identities = sorted({str(entry["idn"]) for entry in entries.values() if entry.get("idn")})
         lines += ["", f"## {path.stem}", ""]
         if identities:

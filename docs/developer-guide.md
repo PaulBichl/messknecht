@@ -193,11 +193,12 @@ match the manual.
 ## Testing
 
 - **Integration >> unit** (see `instruction.md`): the integration tests are
-  short lab scripts a human confirms at the bench. They *skip* unless a
+  short lab scripts checked at the bench (webcam photos reviewed by Claude
+  Code, see below). They *skip* unless a
   resource is passed:
 
   ```bash
-  hatch run lab --psu "ASRL/dev/ttyACM0::INSTR" --confirm
+  hatch run lab --psu "ASRL/dev/ttyACM0::INSTR" --camera
   ```
 
 - **What was tested on hardware** is recorded by every lab run in `lab-results/`:
@@ -207,11 +208,20 @@ match the manual.
     `lab-results/README.md` is regenerated as a table. Commit both; the git
     history is the lab log. A commit suffix `-dirty` means the run was on
     uncommitted changes.
-  - *Bench confirmation*: lab tests call the `confirm("...")` fixture where
-    only a human can judge the result (a waveform on the scope, a display
-    reading). With `--confirm` the question is asked (y/n), a "no" fails the
-    test, and the answer is recorded; without it the test is recorded as
-    "not asked".
+  - *Webcam checks*: lab tests call the `camera_check("...")` fixture where
+    only a look at the bench can tell (a waveform on the scope, a display
+    reading). With `--camera [INDEX]` the run photographs the instrument
+    under test (default: the laptop's built-in camera, index 0) and saves the
+    photo and any attached files (`camera_check(question, [screenshot])`) to
+    `lab-results/evidence/`, marked *pending*; nobody has to sit at the
+    bench. Afterwards Claude Code reviews the pending checks - looks at each
+    photo and records yes/no with a reason (`hatch run lab-review`, skill
+    `.claude/skills/lab-review`). A "no" shows in the summary, and that test
+    no longer counts for the driver-method table. Write the question so it
+    can be judged from the photo alone, with the expected values
+    (`f"Scope: is CH1 about {vpp:.3g} Vpp?"`). Aim the camera first with
+    `hatch run lab-camera` (saves a test photo) and run one instrument per
+    session, as the camera sees only the one it points at.
   - *Driver methods run on hardware*: while lab tests run, the driver modules
     are traced (coverage.py, one context per test). Each lab test's entry lists
     the public driver methods it executed on the instrument, and the README
@@ -238,7 +248,9 @@ match the manual.
 | Command | Purpose |
 |---|---|
 | `hatch run test` | pytest (unit + auto-skipping integration) |
-| `hatch run lab --<instrument> <resource> [--confirm]` | lab tests on real instruments, updates `lab-results/` |
+| `hatch run lab --<instrument> <resource> [--camera]` | lab tests on real instruments, updates `lab-results/` |
+| `hatch run lab-camera` | test photo to aim the lab webcam |
+| `hatch run lab-review [list --all \| record ...]` | review the webcam checks (Claude Code) |
 | `hatch run style` | ruff lint (rule set in `pyproject.toml`) |
 | `hatch run type` | mypy on `src/`, `tests/` and `examples/` |
 | `hatch run fix` | pre-commit incl. ruff autofix |

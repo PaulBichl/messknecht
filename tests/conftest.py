@@ -2,7 +2,7 @@
 
 Integration tests need a VISA resource string per instrument, e.g.::
 
-    hatch run lab --psu "USB0::0x103E::0x0402::123456::INSTR" [--confirm]
+    hatch run lab --psu "USB0::0x103E::0x0402::123456::INSTR" [--camera]
 
 Without the matching option an integration test is skipped. Integration
 tests always talk to real instruments - anything checkable without hardware
@@ -14,20 +14,24 @@ A lab run records what was tested on hardware in ``lab-results/`` (see
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from messknecht import Keysight33500B, Keysight34450A, KeysightDSOX3000T, TTiPL303QMD
 from tests.lab_results import LabSession, MethodTracer, git_state, lab_instrument
+from tests.lab_webcam import Webcam
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Callable, Generator, Iterator, Sequence
+    from pathlib import Path
 
     from messknecht import InstrumentApplication
 
 _LAB_SESSION = pytest.StashKey[LabSession]()
 _METHOD_TRACER = pytest.StashKey[MethodTracer]()
+_WEBCAM = pytest.StashKey[Webcam]()
 _INSTRUMENT_OPTIONS = ("--psu", "--scope", "--wfg", "--dmm")
 
 
@@ -38,9 +42,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption("--wfg", default=None, help="VISA resource of the Keysight 33500B waveform generator")
     group.addoption("--dmm", default=None, help="VISA resource of the Keysight 34450A multimeter")
     group.addoption(
-        "--confirm",
-        action="store_true",
-        help="ask the person at the bench to confirm what lab tests show (y/n); recorded in lab-results/",
+        "--camera",
+        nargs="?",
+        type=int,
+        const=0,
+        default=None,
+        metavar="INDEX",
+        help="photograph the instrument under test at every camera_check() for a later review "
+        "(webcam INDEX, default 0 = built-in camera)",
     )
 
 
@@ -61,6 +70,15 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[_LAB_SESSION] = LabSession()
     if any(config.getoption(option) for option in _INSTRUMENT_OPTIONS):
         config.stash[_METHOD_TRACER] = MethodTracer()
+        camera = config.getoption("--camera")
+        if camera is not None:
+            config.stash[_WEBCAM] = Webcam(camera)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    webcam = config.stash.get(_WEBCAM, None)
+    if webcam is not None:
+        webcam.close()
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -112,30 +130,25 @@ def record_lab_identity(request: pytest.FixtureRequest, instrument: InstrumentAp
 
 
 @pytest.fixture
-def confirm(request: pytest.FixtureRequest) -> Callable[[str], None]:
-    """Ask the person at the bench a y/n question (only with ``--confirm``).
+def camera_check(request: pytest.FixtureRequest) -> Callable[..., None]:
+    """Webcam check: photograph the instrument under test for a later review by Claude Code.
 
-    A "no" fails the test. Without ``--confirm`` nothing is asked and the
-    test is recorded as "not asked".
+    ``camera_check(question, files=(), settle_s=1.0)``: ``question`` says what the
+    photo must show, with the expected values, so it can be judged from the
+    photo alone (``"Scope: 1 kHz / 1 Vpp sine on CH1?"``); ``files`` (e.g. a
+    screenshot) are reviewed along with it; ``settle_s`` lets the display
+    update first. Without ``--camera`` only the question is recorded. The test
+    goes on right away - the verdict comes with the review
+    (``hatch run lab-review``).
     """
 
-    def ask(question: str) -> None:
-        if not request.config.getoption("--confirm"):
-            return
-        capture: Any = request.config.pluginmanager.getplugin("capturemanager")
-        if capture is not None:
-            capture.suspend_global_capture(in_=True)
-        try:
-            answer = input(f"\n>>> {question} [y/n] ").strip().lower()
-        finally:
-            if capture is not None:
-                capture.resume_global_capture()
-        confirmed = answer in {"y", "yes", "j", "ja"}
-        request.config.stash[_LAB_SESSION].record_confirmation(request.node.nodeid, confirmed)
-        if not confirmed:
-            pytest.fail(f"Not confirmed at the bench: {question}")
+    def check(question: str, files: Sequence[Path] = (), settle_s: float = 1.0) -> None:
+        camera = request.config.stash.get(_WEBCAM, None)
+        if camera is not None:
+            time.sleep(settle_s)
+        request.config.stash[_LAB_SESSION].take_check(request.node.nodeid, question, files, camera)
 
-    return ask
+    return check
 
 
 # ---------------------------------------------------------------------------

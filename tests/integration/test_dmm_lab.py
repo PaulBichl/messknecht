@@ -2,7 +2,7 @@
 
 Works with open inputs (reads ~0 V); connect a known voltage for a better check::
 
-    hatch run lab --dmm "USB0::...::INSTR" [--confirm]
+    hatch run lab --dmm "USB0::...::INSTR" [--camera]
 """
 
 from __future__ import annotations
@@ -35,12 +35,12 @@ def test_identification(dmm: Keysight34450A) -> None:
     assert "34450A" in idn
 
 
-def test_voltage_dc_continuous(dmm: Keysight34450A, confirm: Callable[[str], None]) -> None:
+def test_voltage_dc_continuous(dmm: Keysight34450A, camera_check: Callable[..., None]) -> None:
     dmm.configure.voltage_dc()
     readings = [dmm.read() for _ in range(3)]
     print(f"\nDC voltage (auto range, continuous): {[f'{value:.6g} V' for value in readings]}")
     assert len(readings) == 3
-    confirm("Do the readings match the DMM display / the voltage at its input?")
+    camera_check(f"DMM: does the display show a DC voltage reading of about {readings[-1]:.4g} V?")
 
 
 def test_voltage_dc_fixed_range(dmm: Keysight34450A) -> None:

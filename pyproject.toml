@@ -27,6 +27,7 @@ dev = [
     "pytest",         # testing framework
     "pytest-cov",     # coverage plugin for pytest
     "coverage",       # which driver methods ran in the lab (tests/lab_results.py)
+    "opencv-python-headless",  # webcam photos of the lab checks (tests/lab_webcam.py)
 ]
 
 ###########################################
@@ -80,9 +81,16 @@ clean = [
 test = "pytest {args:tests}"
 
 # Runs the lab tests against real instruments, e.g.
-# `hatch run lab --scope "USB0::...::INSTR" --confirm`. What was tested on
+# `hatch run lab --scope "USB0::...::INSTR" --camera`. What was tested on
 # hardware goes to lab-results/ - commit it (see tests/lab_results.py).
 lab = "pytest tests/integration -s {args}"
+
+# Webcam checks of the lab runs: list the pending ones / record a verdict
+# (done by Claude Code, see .claude/skills/lab-review/SKILL.md).
+lab-review = "python -m tests.lab_review {args}"
+
+# Saves a test photo to aim the lab webcam: `hatch run lab-camera [--camera 1]`.
+lab-camera = "python -m tests.lab_webcam {args}"
 
 # Runs mypy. Includes tests/ and examples/: neither the lab tests nor the
 # examples run without hardware, so mypy is what catches a wrong driver method
