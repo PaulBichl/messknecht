@@ -77,6 +77,10 @@ a new instrument driver.
 hatch run test tests/integration --psu "ASRL/dev/ttyACM0::INSTR" -s
 ```
 
+What was tested on hardware is in [`lab-results/`](./lab-results): ask Claude Code
+for a lab sign-off of an instrument (runs the lab tests and checks the
+instrument by webcam).
+
 ## Documentation
 
 See the [`docs/`](./docs) directory: [user guide](./docs/user-guide.md),
