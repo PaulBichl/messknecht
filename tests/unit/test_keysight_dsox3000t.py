@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 
+from messknecht import KeysightDSOX3000T
+
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from messknecht import KeysightDSOX3000T
 
 
 def _log(scope: KeysightDSOX3000T) -> list[str]:
@@ -211,3 +212,23 @@ def test_measure_delay_invalid_definition(sim_scope: KeysightDSOX3000T) -> None:
         sim_scope.measure_delay(1, 2, slope1="up")
     with pytest.raises(ValueError, match="threshold"):
         sim_scope.measure_delay(1, 2, threshold2="50%")
+
+
+def test_set_date_time(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.set_date_time(datetime(2026, 12, 4, 9, 5, 7, 900000))  # noqa: DTZ001 - the scope clock is local time
+    log = _log(sim_scope)
+    assert ":SYSTem:DATE 2026,12,4" in log
+    assert ":SYSTem:TIME 9,5,7" in log
+
+
+@pytest.mark.parametrize("option", ["set_date_time=true", "SetDateTime=true"])
+def test_initialize_set_date_time_option(option: str) -> None:
+    with KeysightDSOX3000T() as scope:
+        scope.initialize("SIM::scope", False, f"simulate=true, {option}")
+        log = _log(scope)
+        assert any(entry.startswith(":SYSTem:DATE ") for entry in log)
+        assert any(entry.startswith(":SYSTem:TIME ") for entry in log)
+
+
+def test_initialize_keeps_clock_by_default(sim_scope: KeysightDSOX3000T) -> None:
+    assert not any(entry.startswith((":SYSTem:DATE", ":SYSTem:TIME")) for entry in _log(sim_scope))

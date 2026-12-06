@@ -19,6 +19,12 @@ Usage::
         scope.initialize("USB0::0x2A8D::...::INSTR", reset=False)
         scope.save_waveform_csv("waveform.csv", channels=[1, 2])
         scope.screenshot("screen.png")
+
+Driver specific option (``initialize()`` option string):
+
+``set_date_time``         ``true``/``false`` - set the scope clock to the date
+                          and time of this PC after connecting (default
+                          ``false``). ``SetDateTime`` is accepted as well.
 """
 
 from __future__ import annotations
@@ -29,12 +35,14 @@ import math
 import re
 import struct
 import zlib
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 
 from messknecht.core.exceptions import InstrumentDataError
 from messknecht.core.instrument import InstrumentApplication, VisaInstrument
+from messknecht.core.options import option_as_bool
 from messknecht.core.scpi import scpi_bool, scpi_number
 from messknecht.core.simulation import SimulationBackend
 
@@ -334,6 +342,14 @@ class KeysightDSOX3000TLowLevel(VisaInstrument):
         """``*OPT?`` - installed licenses, ``0`` for each option slot not installed."""
         return self.query("*OPT?")
 
+    def set_system_date(self, year: int, month: int, day: int) -> None:
+        """``:SYSTem:DATE <year>,<month>,<day>`` - date of the real-time clock."""
+        self.write(f":SYSTem:DATE {int(year)},{int(month)},{int(day)}")
+
+    def set_system_time(self, hours: int, minutes: int, seconds: int) -> None:
+        """``:SYSTem:TIME <hours>,<minutes>,<seconds>`` - time of the real-time clock (24 hour)."""
+        self.write(f":SYSTem:TIME {int(hours)},{int(minutes)},{int(seconds)}")
+
     # -- display / screenshot -------------------------------------------------------
 
     def set_inksaver(self, on: bool) -> None:
@@ -457,6 +473,31 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
 
     def __init__(self) -> None:
         super().__init__(KeysightDSOX3000TLowLevel())
+
+    def initialize(self, res: str, reset: bool, option_string: str = "") -> None:
+        """Open the connection. See :meth:`VisaInstrument.initialize`.
+
+        With option ``set_date_time=true`` (or ``SetDateTime=true``) the scope
+        clock is set to this PC's local time afterwards (:meth:`set_date_time`).
+        """
+        super().initialize(res, reset, option_string)
+        options = self._lowlevel.options
+        if any(option_as_bool(options, key, default=False) for key in ("set_date_time", "setdatetime")):
+            self.set_date_time()
+
+    def set_date_time(self, moment: datetime | None = None) -> None:
+        """Set the scope's real-time clock (shown on screen and in saved files).
+
+        Args:
+            moment: Date and time to set; ``None`` uses this PC's local time.
+                Fractions of a second are dropped.
+        """
+        if moment is None:
+            moment = datetime.now()
+        lowlevel = self._lowlevel
+        lowlevel.set_system_date(moment.year, moment.month, moment.day)
+        lowlevel.set_system_time(moment.hour, moment.minute, moment.second)
+        self.check_errors()
 
     @staticmethod
     def _source_name(channel: int | str) -> str:
