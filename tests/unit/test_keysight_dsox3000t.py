@@ -232,3 +232,30 @@ def test_initialize_set_date_time_option(option: str) -> None:
 
 def test_initialize_keeps_clock_by_default(sim_scope: KeysightDSOX3000T) -> None:
     assert not any(entry.startswith((":SYSTem:DATE", ":SYSTem:TIME")) for entry in _log(sim_scope))
+
+
+def test_show_annotation(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.show_annotation("CH1: VOUT, 10:1 probe", annotation=3)
+    log = _log(sim_scope)
+    text_index = log.index(':DISPlay:ANNotation3:TEXT "CH1: VOUT, 10:1 probe"')
+    on_index = log.index(":DISPlay:ANNotation3 1")
+    assert text_index < on_index
+
+
+def test_hide_annotation(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.hide_annotation(2)
+    assert ":DISPlay:ANNotation2 0" in _log(sim_scope)
+
+
+def test_screenshot_leaves_annotations(sim_scope: KeysightDSOX3000T, tmp_path: Path) -> None:
+    sim_scope.screenshot(tmp_path / "screen.png")
+    assert not any("ANNotation" in entry for entry in _log(sim_scope))
+
+
+@pytest.mark.parametrize(
+    ("text", "annotation", "match"),
+    [('say "hi"', 1, "double quotes"), ("x" * 255, 1, "254"), ("ok", 11, "Annotation"), ("ok", 0, "Annotation")],
+)
+def test_show_annotation_rejects_invalid(sim_scope: KeysightDSOX3000T, text: str, annotation: int, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim_scope.show_annotation(text, annotation=annotation)
