@@ -2,7 +2,7 @@
 
 Works with open inputs (reads ~0 V); connect a known voltage for a better check::
 
-    hatch run test tests/integration/test_dmm_lab.py --dmm "USB0::...::INSTR" -s
+    hatch run lab --dmm "USB0::...::INSTR" [--confirm]
 """
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from messknecht import Keysight34450A
-from tests.conftest import integration_resource
+from tests.conftest import integration_resource, record_lab_identity
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 pytestmark = pytest.mark.integration
 
@@ -24,6 +24,7 @@ pytestmark = pytest.mark.integration
 def dmm(request: pytest.FixtureRequest) -> Iterator[Keysight34450A]:
     instrument = Keysight34450A()
     instrument.initialize(integration_resource(request, "--dmm"), True)
+    record_lab_identity(request, instrument)
     yield instrument
     instrument.close()
 
@@ -34,11 +35,12 @@ def test_identification(dmm: Keysight34450A) -> None:
     assert "34450A" in idn
 
 
-def test_voltage_dc_continuous(dmm: Keysight34450A) -> None:
+def test_voltage_dc_continuous(dmm: Keysight34450A, confirm: Callable[[str], None]) -> None:
     dmm.configure.voltage_dc()
     readings = [dmm.read() for _ in range(3)]
     print(f"\nDC voltage (auto range, continuous): {[f'{value:.6g} V' for value in readings]}")
     assert len(readings) == 3
+    confirm("Do the readings match the DMM display / the voltage at its input?")
 
 
 def test_voltage_dc_fixed_range(dmm: Keysight34450A) -> None:

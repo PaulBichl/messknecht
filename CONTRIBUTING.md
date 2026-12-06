@@ -45,6 +45,8 @@ def process_data(items: list[str]) -> dict[str, int]:
 
 ## Testing
 
+- After a lab session (`hatch run lab ...`), commit the updated `lab-results/`
+  folder. See "Testing" in the [developer guide](./docs/developer-guide.md#testing).
 - Place unit tests in `tests/unit/`
 - Use descriptive test names: `test_function_name_case`
 - Add tests for new features

@@ -197,8 +197,28 @@ match the manual.
   resource is passed:
 
   ```bash
-  hatch run test tests/integration --psu "ASRL/dev/ttyACM0::INSTR" -s
+  hatch run lab --psu "ASRL/dev/ttyACM0::INSTR" --confirm
   ```
+
+- **What was tested on hardware** is recorded by every lab run in `lab-results/`:
+  - *Lab results record* (`tests/lab_results.py`): after each lab run, the
+    outcome of every lab test is merged into `lab-results/<instrument>.json`
+    with date, commit, package version and the instrument's `*IDN?`, and
+    `lab-results/README.md` is regenerated as a table. Commit both; the git
+    history is the lab log. A commit suffix `-dirty` means the run was on
+    uncommitted changes.
+  - *Bench confirmation*: lab tests call the `confirm("...")` fixture where
+    only a human can judge the result (a waveform on the scope, a display
+    reading). With `--confirm` the question is asked (y/n), a "no" fails the
+    test, and the answer is recorded; without it the test is recorded as
+    "not asked".
+  - *Driver methods run on hardware*: while lab tests run, the driver modules
+    are traced (coverage.py, one context per test). Each lab test's entry lists
+    the public driver methods it executed on the instrument, and the README
+    shows every public method of the driver with the passing lab tests that
+    ran it - or "never". Code run by a test's fixtures (e.g. `initialize`)
+    counts for that test. A new driver method shows up as "never" until a lab
+    test exercises it.
 
 - Unit tests cover parsing, command formatting and driver logic against the
   simulation — fast, no hardware: `hatch run test`.
@@ -218,6 +238,7 @@ match the manual.
 | Command | Purpose |
 |---|---|
 | `hatch run test` | pytest (unit + auto-skipping integration) |
+| `hatch run lab --<instrument> <resource> [--confirm]` | lab tests on real instruments, updates `lab-results/` |
 | `hatch run style` | ruff lint (rule set in `pyproject.toml`) |
 | `hatch run type` | mypy on `src/`, `tests/` and `examples/` |
 | `hatch run fix` | pre-commit incl. ruff autofix |
