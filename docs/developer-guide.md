@@ -193,32 +193,17 @@ match the manual.
 ## Testing
 
 - **Integration >> unit** (see `instruction.md`): the integration tests are
-  short lab scripts checked at the bench (webcam photos reviewed by Claude
-  Code, see below). They *skip* unless a
+  short lab scripts a human confirms at the bench. They *skip* unless a
   resource is passed:
 
   ```bash
-  hatch run lab --psu "ASRL/dev/ttyACM0::INSTR" --camera
+  hatch run test tests/integration --psu "ASRL/dev/ttyACM0::INSTR" -s
   ```
 
-- **What was tested on hardware** is recorded by every lab run in `lab-results/`:
-  - *Lab results record* (`tests/lab_results.py`): after each lab run, the
-    outcome of every lab test is merged into `lab-results/<instrument>.json`
-    with date, commit, package version and the instrument's `*IDN?`, and
-    `lab-results/README.md` is regenerated as a table. Commit both; the git
-    history is the lab log. A commit suffix `-dirty` means the run was on
-    uncommitted changes.
-  - *Webcam sign-off*: with `--camera`, `camera_check("Scope: ~1 Vpp sine?")`
-    photographs the instrument under test into `.lab-photos/` (never
-    committed). Claude Code then signs each check off yes/no ("review the lab
-    results"); only the verdict is recorded.
-  - *Driver methods run on hardware*: while lab tests run, the driver modules
-    are traced (coverage.py, one context per test). Each lab test's entry lists
-    the public driver methods it executed on the instrument, and the README
-    shows every public method of the driver with the passing lab tests that
-    ran it - or "never". Code run by a test's fixtures (e.g. `initialize`)
-    counts for that test. A new driver method shows up as "never" until a lab
-    test exercises it.
+- **Lab sign-off**: Claude Code (skill `.claude/skills/lab-signoff`) runs an
+  instrument's lab tests, checks what they ask to "confirm" by webcam
+  (`hatch run lab-camera`), and records the result in
+  `lab-results/<instrument>.md`. Photos stay local in `.lab-photos/`.
 
 - Unit tests cover parsing, command formatting and driver logic against the
   simulation — fast, no hardware: `hatch run test`.
@@ -238,9 +223,6 @@ match the manual.
 | Command | Purpose |
 |---|---|
 | `hatch run test` | pytest (unit + auto-skipping integration) |
-| `hatch run lab --<instrument> <resource> [--camera]` | lab tests on real instruments, updates `lab-results/` |
-| `hatch run lab-camera` | test photo to aim the lab webcam |
-| `hatch run lab-review` | list / sign off the webcam checks (Claude Code) |
 | `hatch run style` | ruff lint (rule set in `pyproject.toml`) |
 | `hatch run type` | mypy on `src/`, `tests/` and `examples/` |
 | `hatch run fix` | pre-commit incl. ruff autofix |

@@ -1,6 +1,6 @@
-"""Webcam photos for the lab tests' ``camera_check()`` (``--camera``).
+"""Webcam photo of the instrument under test, for the lab sign-off (``.claude/skills/lab-signoff``)::
 
-Aim the camera first: ``hatch run lab-camera [--camera INDEX]`` saves a test photo.
+    hatch run lab-camera --out .lab-photos/scope/label.jpg [--camera INDEX]
 """
 
 from __future__ import annotations
@@ -13,68 +13,43 @@ import cv2
 
 #: Photos are scaled down to this width (enough to read an instrument display).
 MAX_WIDTH = 1280
-JPEG_QUALITY = 85
-#: Frames read after opening, so auto exposure and white balance settle.
+#: Frames read first, so auto exposure and white balance settle.
 WARM_UP_FRAMES = 15
-#: Frames dropped before a photo: the driver buffers a few old frames.
-STALE_FRAMES = 5
 
 
-class Webcam:
-    """One camera, opened on the first photo and kept open for the session."""
-
-    def __init__(self, index: int = 0) -> None:
-        self.index = index
-        self._capture: cv2.VideoCapture | None = None
-
-    def _open(self) -> cv2.VideoCapture:
-        if self._capture is None:
-            capture = cv2.VideoCapture(self.index)
-            if not capture.isOpened():
-                msg = f"Cannot open webcam {self.index} (try another --camera index)"
-                raise RuntimeError(msg)
-            for _ in range(WARM_UP_FRAMES):
-                capture.read()
-            self._capture = capture
-        return self._capture
-
-    def photo(self, path: Path) -> Path:
-        """Take a photo now and save it as JPEG to ``path``."""
-        capture = self._open()
-        for _ in range(STALE_FRAMES):
-            capture.grab()
+def take_photo(path: Path, camera: int = 0) -> Path:
+    """Take a photo with webcam ``camera`` and save it as JPEG to ``path``."""
+    capture = cv2.VideoCapture(camera)
+    try:
+        if not capture.isOpened():
+            msg = f"Cannot open webcam {camera} (try another --camera index)"
+            raise RuntimeError(msg)
+        for _ in range(WARM_UP_FRAMES):
+            capture.read()
         ok, frame = capture.read()
-        if not ok:
-            msg = f"Webcam {self.index} returned no image"
-            raise RuntimeError(msg)
-        height, width = frame.shape[:2]
-        if width > MAX_WIDTH:
-            frame = cv2.resize(frame, (MAX_WIDTH, round(height * MAX_WIDTH / width)), interpolation=cv2.INTER_AREA)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
-            msg = f"Could not write {path}"
-            raise RuntimeError(msg)
-        return path
-
-    def close(self) -> None:
-        if self._capture is not None:
-            self._capture.release()
-            self._capture = None
+    finally:
+        capture.release()
+    if not ok:
+        msg = f"Webcam {camera} returned no image"
+        raise RuntimeError(msg)
+    height, width = frame.shape[:2]
+    if width > MAX_WIDTH:
+        frame = cv2.resize(frame, (MAX_WIDTH, round(height * MAX_WIDTH / width)), interpolation=cv2.INTER_AREA)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return path
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Take a test photo to aim the lab webcam.")
+    parser = argparse.ArgumentParser(description="Take a webcam photo of the instrument under test.")
     parser.add_argument("--camera", type=int, default=0, help="camera index (default 0, the built-in camera)")
-    parser.add_argument("--out", type=Path, default=Path(".lab-photos/aim.jpg"), help="photo file")
+    parser.add_argument("--out", type=Path, default=Path(".lab-photos/photo.jpg"), help="photo file")
     args = parser.parse_args(argv)
-    camera = Webcam(args.camera)
     try:
-        path = camera.photo(args.out)
+        path = take_photo(args.out, args.camera)
     except RuntimeError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    finally:
-        camera.close()
     print(f"Photo saved to {path.resolve()}")
     return 0
 

@@ -2,7 +2,7 @@
 
 Run with real hardware (nothing should be connected to the outputs)::
 
-    hatch run lab --psu "TCPIP0::192.168.125.22::9221::SOCKET" [--camera]
+    hatch run test tests/integration/test_psu_lab.py --psu "TCPIP0::192.168.125.22::9221::SOCKET" -s
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from messknecht import TTiPL303QMD
-from tests.conftest import integration_resource, record_lab_identity
+from tests.conftest import integration_resource
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
 
 pytestmark = pytest.mark.integration
 
@@ -28,7 +28,6 @@ SETTLE_S = 0.5
 def psu(request: pytest.FixtureRequest) -> Iterator[TTiPL303QMD]:
     instrument = TTiPL303QMD()
     instrument.initialize(integration_resource(request, "--psu"), True)
-    record_lab_identity(request, instrument)
     yield instrument
     instrument.output_all(False)
     instrument.local()
@@ -48,7 +47,7 @@ def test_voltage_setpoint_roundtrip(psu: TTiPL303QMD) -> None:
     assert readback == pytest.approx(1.5, abs=0.01)
 
 
-def test_output_voltage_readback(psu: TTiPL303QMD, camera_check: Callable[[str], None]) -> None:
+def test_output_voltage_readback(psu: TTiPL303QMD) -> None:
     """Set 5 V on channel 1, enable the output and measure it (open circuit)."""
     psu.ch1.configure(voltage=5.0, current_limit=0.05)
     psu.ch1.output = True
@@ -58,7 +57,6 @@ def test_output_voltage_readback(psu: TTiPL303QMD, camera_check: Callable[[str],
     current = psu.ch1.measured_current
     print(f"\nCH1 output on: measured {measured:.3f} V / {current:.4f} A (please confirm on the display)")
     assert measured == pytest.approx(5.0, rel=0.05)
-    camera_check(f"PSU: does CH1 show about {measured:.2f} V with its output on?")
 
     psu.ch1.output = False
     time.sleep(SETTLE_S)
