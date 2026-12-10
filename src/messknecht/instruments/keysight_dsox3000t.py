@@ -573,6 +573,11 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
         response = self._lowlevel.get_installed_options()
         return [name for name in (field.strip() for field in response.split(",")) if name not in {"", "0"}]
 
+    @property
+    def has_digital_channels(self) -> bool:
+        """Whether the ``MSO`` license for the digital channels is installed (``*OPT?``)."""
+        return "MSO" in self.installed_options
+
     # -- setup -------------------------------------------------------------------
 
     def setup_channel(

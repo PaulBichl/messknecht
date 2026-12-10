@@ -192,7 +192,8 @@ Notes:
   `scope.hide_annotation()`. It uses annotation box 1, pick another with
   `annotation=2..10`.
 - `scope.installed_options` lists the installed licenses (e.g. `WAVEGEN`,
-  `MEMUP`). Digital channels need the `MSO` license and are not wrapped.
+  `MEMUP`). Digital channels need the `MSO` license
+  (`scope.has_digital_channels`) and are not wrapped.
 
 ## Waveform generator — Keysight 33500B
 

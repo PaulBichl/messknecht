@@ -85,6 +85,7 @@ def test_installed_options(scope: KeysightDSOX3000T) -> None:
     options = scope.installed_options
     print(f"\nInstalled options: {options}")
     assert all(option != "0" for option in options)
+    assert scope.has_digital_channels == ("MSO" in options)
 
 
 def test_set_date_time(scope: KeysightDSOX3000T) -> None:
