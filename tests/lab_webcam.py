@@ -1,6 +1,6 @@
-"""Webcam photo of the instrument under test, for the lab sign-off (``.claude/skills/lab-signoff``)::
+"""Webcam photo of the instrument under test, for the lab sign-off (``.claude/skills/lab-signoff``).
 
-    hatch run lab-camera --out .lab-photos/scope/label.jpg [--camera INDEX]
+Usage: ``hatch run lab-camera --out .lab-photos/scope/label.jpg [--camera INDEX]``
 """
 
 from __future__ import annotations
@@ -13,6 +13,9 @@ import cv2
 
 #: Photos are scaled down to this width (enough to read an instrument display).
 MAX_WIDTH = 1280
+#: Resolution requested from the webcam; OpenCV otherwise defaults to 640x480.
+#: MJPG, because most webcams offer resolutions above 640x480 only in MJPG.
+CAPTURE_SIZE = (1920, 1080)
 #: Frames read first, so auto exposure and white balance settle.
 WARM_UP_FRAMES = 15
 
@@ -24,6 +27,9 @@ def take_photo(path: Path, camera: int = 0) -> Path:
         if not capture.isOpened():
             msg = f"Cannot open webcam {camera} (try another --camera index)"
             raise RuntimeError(msg)
+        capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter.fourcc(*"MJPG"))
+        capture.set(cv2.CAP_PROP_FRAME_WIDTH, CAPTURE_SIZE[0])
+        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, CAPTURE_SIZE[1])
         for _ in range(WARM_UP_FRAMES):
             capture.read()
         ok, frame = capture.read()
