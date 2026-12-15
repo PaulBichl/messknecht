@@ -170,6 +170,14 @@ def test_installed_options_drops_empty_slots(sim_scope: KeysightDSOX3000T) -> No
     assert "WAVEGEN" in options
 
 
+def test_has_digital_channels(sim_scope: KeysightDSOX3000T, monkeypatch: pytest.MonkeyPatch) -> None:
+    simulation = sim_scope.lowlevel.simulation
+    assert simulation is not None
+    assert sim_scope.has_digital_channels is False
+    monkeypatch.setattr(simulation.backend, "OPTIONS", "0,MSO,MEMUP,WAVEGEN")
+    assert sim_scope.has_digital_channels is True
+
+
 def test_additional_measurement_commands(sim_scope: KeysightDSOX3000T) -> None:
     sim_scope.measure_vrms(1)
     sim_scope.measure_vrms(2, ac=True)

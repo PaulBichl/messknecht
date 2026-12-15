@@ -185,14 +185,15 @@ Notes:
   `run()/stop()/single()/digitize()`.
 - `initialize(..., option_string="set_date_time=true")` (or `SetDateTime=true`)
   sets the scope clock to this PC's local time after connecting, so the time
-  stamps on screen and in screenshots are right. `scope.set_date_time()` does
+  stamps in screenshots and saved files are right. `scope.set_date_time()` does
   the same at any time; pass a `datetime` to set a specific moment.
 - `scope.show_annotation("CH1: VOUT, 10:1 probe")` puts a text note on the
   screen (e.g. to document the setup; it shows up in screenshots too) until
   `scope.hide_annotation()`. It uses annotation box 1, pick another with
   `annotation=2..10`.
 - `scope.installed_options` lists the installed licenses (e.g. `WAVEGEN`,
-  `MEMUP`). Digital channels need the `MSO` license and are not wrapped.
+  `MEMUP`). Digital channels need the `MSO` license
+  (`scope.has_digital_channels`) and are not wrapped.
 
 ## Waveform generator — Keysight 33500B
 
