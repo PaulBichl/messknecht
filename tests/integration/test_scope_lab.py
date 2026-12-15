@@ -62,7 +62,8 @@ def test_waveform_measurement(scope: KeysightDSOX3000T) -> None:
     vpp = scope.measure_vpp(1)
     frequency = scope.measure_frequency(1)
     print(f"\nCH1 measurements: Vpp={vpp:.4g} V, f={frequency:.6g} Hz (please sanity check)")
-    assert vpp > 0.0  # a flat line means nothing is connected to CH1
+    # An open input still shows ~20 mV of noise; the probe comp output is ~2.5 Vpp.
+    assert vpp > 0.1, "CH1 looks flat - is a signal connected?"
 
 
 def test_more_measurements(scope: KeysightDSOX3000T) -> None:
@@ -88,9 +89,11 @@ def test_installed_options(scope: KeysightDSOX3000T) -> None:
     assert scope.has_digital_channels == ("MSO" in options)
 
 
-def test_set_date_time(scope: KeysightDSOX3000T) -> None:
+def test_set_date_time(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
     scope.set_date_time()
-    print("\nScope clock set to this PC's time - please check the time shown on the scope screen")
+    # The live status bar shows the IP address while on LAN; the screenshot header carries the clock.
+    target = scope.screenshot(tmp_path / "scope_date_time.png")
+    print(f"\nScope clock set to this PC's time - please check the date in the header of {target}")
 
 
 def test_annotation(scope: KeysightDSOX3000T, tmp_path: Path) -> None:

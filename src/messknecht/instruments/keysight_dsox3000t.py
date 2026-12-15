@@ -511,7 +511,7 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
             self.set_date_time()
 
     def set_date_time(self, moment: datetime | None = None) -> None:
-        """Set the scope's real-time clock (shown on screen and in saved files).
+        """Set the scope's real-time clock (used for the screenshot header and saved file time stamps).
 
         Args:
             moment: Date and time to set; ``None`` uses this PC's local time.
