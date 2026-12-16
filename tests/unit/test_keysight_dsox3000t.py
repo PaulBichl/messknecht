@@ -267,3 +267,53 @@ def test_screenshot_leaves_annotations(sim_scope: KeysightDSOX3000T, tmp_path: P
 def test_show_annotation_rejects_invalid(sim_scope: KeysightDSOX3000T, text: str, annotation: int, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         sim_scope.show_annotation(text, annotation=annotation)
+
+
+def test_setup_acquisition_average(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.setup_acquisition("average", averages=16)
+    log = _log(sim_scope)
+    assert log.index(":ACQuire:TYPE AVERage") < log.index(":ACQuire:COUNt 16")
+
+
+@pytest.mark.parametrize(("mode", "keyword"), [("normal", "NORMal"), ("HResolution", "HRESolution"), ("peak", "PEAK")])
+def test_setup_acquisition_modes(sim_scope: KeysightDSOX3000T, mode: str, keyword: str) -> None:
+    sim_scope.setup_acquisition(mode)
+    log = _log(sim_scope)
+    assert f":ACQuire:TYPE {keyword}" in log
+    assert not any(command.startswith(":ACQuire:COUNt") for command in log)
+
+
+@pytest.mark.parametrize(
+    ("mode", "averages", "match"),
+    [("sample", None, "acquisition type"), ("average", 1, "Average count"), ("normal", 8, "only applies")],
+)
+def test_setup_acquisition_rejects_invalid(
+    sim_scope: KeysightDSOX3000T, mode: str, averages: int | None, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim_scope.setup_acquisition(mode, averages=averages)
+
+
+def test_measure_vratio(sim_scope: KeysightDSOX3000T) -> None:
+    assert isinstance(sim_scope.measure_vratio(2, 1), float)
+    sim_scope.measure_vratio(3, 4, interval="display")
+    log = _log(sim_scope)
+    assert ":MEASure:VRATio? CYCLe,CHANnel2,CHANnel1" in log
+    assert ":MEASure:VRATio? DISPlay,CHANnel3,CHANnel4" in log
+
+
+def test_measure_vratio_rejects_invalid_interval(sim_scope: KeysightDSOX3000T) -> None:
+    with pytest.raises(ValueError, match="interval"):
+        sim_scope.measure_vratio(2, 1, interval="screen")
+
+
+def test_on_screen_measurements(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.clear_measurements()
+    sim_scope.show_frequency(1)
+    sim_scope.show_vratio(2, 1)
+    sim_scope.show_phase(2, 1)
+    log = _log(sim_scope)
+    assert ":MEASure:CLEar" in log
+    assert ":MEASure:FREQuency CHANnel1" in log
+    assert ":MEASure:VRATio CYCLe,CHANnel2,CHANnel1" in log
+    assert ":MEASure:PHASe CHANnel2,CHANnel1" in log
