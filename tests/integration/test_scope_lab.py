@@ -1,6 +1,7 @@
 """Lab integration test for the Keysight DSO-X 3014T oscilloscope.
 
-Feed any signal (e.g. the probe compensation output) into channel 1, then::
+Feed any signal (e.g. the probe compensation output) into channel 1 - and, for
+``test_averaging_ratio_and_on_screen_measurements``, the same signal into channel 2 - then::
 
     hatch run test tests/integration/test_scope_lab.py --scope "USB0::...::INSTR" -s
 
@@ -103,6 +104,25 @@ def test_annotation(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
     finally:
         scope.hide_annotation()
     print(f"\nScreenshot saved to {target} - please confirm the note is in the image (and gone from the screen)")
+
+
+def test_averaging_ratio_and_on_screen_measurements(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
+    # Needs the same signal on CH1 and CH2 (e.g. probe comp through both probes): ratio ~0 dB, phase ~0 deg.
+    scope.setup_acquisition("average", averages=16)
+    try:
+        scope.clear_measurements()
+        scope.show_frequency(1)
+        scope.show_vratio(2, 1)
+        scope.show_phase(2, 1)
+        ratio = scope.measure_vratio(2, 1)
+        phase = scope.measure_phase(2, 1)
+        target = scope.screenshot(tmp_path / "scope_measurements.png")
+    finally:
+        scope.clear_measurements()
+        scope.setup_acquisition("normal")
+    print(f"\nCH2/CH1: ratio={ratio:.3g} dB, phase={phase:.3g} deg (same signal on both: expect ~0 dB, ~0 deg)")
+    print(f"Screenshot saved to {target} - please check: averaging (16) on, frequency, ratio and phase shown")
+    assert abs(ratio) < 1.0
 
 
 def test_no_pending_instrument_errors(scope: KeysightDSOX3000T) -> None:

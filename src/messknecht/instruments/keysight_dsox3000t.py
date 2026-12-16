@@ -53,6 +53,12 @@ ANNOTATION_COUNT = 10
 #: Maximum length of an annotation text.
 ANNOTATION_MAX_LENGTH = 254
 
+#: ``:ACQuire:COUNt`` range in averaging mode.
+AVERAGE_COUNT_MIN = 2
+AVERAGE_COUNT_MAX = 65536
+
+_ACQUIRE_TYPES = {"NORMAL": "NORMal", "AVERAGE": "AVERage", "HRESOLUTION": "HRESolution", "PEAK": "PEAK"}
+_MEASURE_INTERVALS = {"CYCLE": "CYCLe", "DISPLAY": "DISPlay"}
 _POINTS_MODES = {"NORMAL": "NORMal", "MAXIMUM": "MAXimum", "RAW": "RAW"}
 _IMAGE_FORMATS = {".png": "PNG", ".bmp": "BMP"}
 
@@ -206,6 +212,21 @@ class KeysightDSOX3000TLowLevel(VisaInstrument):
     def autoscale(self) -> None:
         """``:AUToscale`` - automatic scope setup for the connected signals."""
         self.write(":AUToscale")
+
+    def set_acquire_type(self, type_: str) -> None:
+        """``:ACQuire:TYPE {NORMal|AVERage|HRESolution|PEAK}``."""
+        keyword = _ACQUIRE_TYPES.get(type_.strip().upper())
+        if keyword is None:
+            msg = f"Invalid acquisition type {type_!r}; allowed: normal, average, hresolution, peak"
+            raise ValueError(msg)
+        self.write(f":ACQuire:TYPE {keyword}")
+
+    def set_acquire_count(self, count: int) -> None:
+        """``:ACQuire:COUNt <count>`` - number of averages in averaging mode (2..65536)."""
+        if not AVERAGE_COUNT_MIN <= count <= AVERAGE_COUNT_MAX:
+            msg = f"Average count must be {AVERAGE_COUNT_MIN}..{AVERAGE_COUNT_MAX}, got {count}"
+            raise ValueError(msg)
+        self.write(f":ACQuire:COUNt {int(count)}")
 
     # -- vertical / horizontal / trigger -----------------------------------------
 
@@ -434,6 +455,34 @@ class KeysightDSOX3000TLowLevel(VisaInstrument):
         """``:MEASure:PHASe? <source1>,<source2>`` - phase of source1 relative to source2 in degrees."""
         return self.query_float(f":MEASure:PHASe? {source1},{source2}", sim_value=0.0)
 
+    @staticmethod
+    def _interval(interval: str) -> str:
+        keyword = _MEASURE_INTERVALS.get(interval.strip().upper())
+        if keyword is None:
+            msg = f"Invalid measurement interval {interval!r}; allowed: cycle, display"
+            raise ValueError(msg)
+        return keyword
+
+    def measure_vratio(self, source1: str, source2: str, interval: str = "CYCLe") -> float:
+        """``:MEASure:VRATio? {CYCLe|DISPlay},<source1>,<source2>`` - AC RMS ratio source1/source2 in dB."""
+        return self.query_float(f":MEASure:VRATio? {self._interval(interval)},{source1},{source2}", sim_value=0.0)
+
+    def clear_measurements(self) -> None:
+        """``:MEASure:CLEar`` - remove all measurements and markers from the screen."""
+        self.write(":MEASure:CLEar")
+
+    def install_measurement_frequency(self, source: str) -> None:
+        """``:MEASure:FREQuency <source>`` - show a frequency measurement on screen."""
+        self.write(f":MEASure:FREQuency {source}")
+
+    def install_measurement_phase(self, source1: str, source2: str) -> None:
+        """``:MEASure:PHASe <source1>,<source2>`` - show a phase measurement on screen."""
+        self.write(f":MEASure:PHASe {source1},{source2}")
+
+    def install_measurement_vratio(self, source1: str, source2: str, interval: str = "CYCLe") -> None:
+        """``:MEASure:VRATio {CYCLe|DISPlay},<source1>,<source2>`` - show a ratio measurement (dB) on screen."""
+        self.write(f":MEASure:VRATio {self._interval(interval)},{source1},{source2}")
+
     def set_delay_definition(
         self,
         slope1: str = "rising",
@@ -563,6 +612,26 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
     def autoscale(self) -> None:
         """Automatic setup for the connected signals (like the front panel key)."""
         self._lowlevel.autoscale()
+
+    def setup_acquisition(self, mode: str = "normal", averages: int | None = None) -> None:
+        """Select the acquisition mode, e.g. averaging to measure small, noisy signals.
+
+        Args:
+            mode: ``"normal"``, ``"average"``, ``"hresolution"`` or ``"peak"``.
+            averages: Number of averages (2..65536), only with ``mode="average"``;
+                ``None`` keeps the scope's setting.
+
+        Raises:
+            ValueError: If ``mode`` is unknown, ``averages`` is out of range or given
+                for a mode other than ``"average"``.
+        """
+        if averages is not None and mode.strip().upper() != "AVERAGE":
+            msg = f"averages only applies to mode 'average', got mode {mode!r}"
+            raise ValueError(msg)
+        self._lowlevel.set_acquire_type(mode)
+        if averages is not None:
+            self._lowlevel.set_acquire_count(averages)
+        self.check_errors()
 
     @property
     def installed_options(self) -> list[str]:
@@ -845,6 +914,39 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
         """Phase of ``channel1`` relative to ``channel2`` in degrees."""
         with self._lowlevel.temporary_timeout(TRANSFER_TIMEOUT_MS):
             return self._lowlevel.measure_phase(self._source_name(channel1), self._source_name(channel2))
+
+    def measure_vratio(self, channel1: int | str = 1, channel2: int | str = 2, interval: str = "cycle") -> float:
+        """Ratio of the AC RMS values ``channel1`` / ``channel2`` in dB, e.g. the gain of a DUT.
+
+        Args:
+            channel1: Numerator, e.g. the DUT output.
+            channel2: Denominator, e.g. the DUT input.
+            interval: ``"cycle"`` (whole signal periods, default) or ``"display"`` (full screen).
+        """
+        with self._lowlevel.temporary_timeout(TRANSFER_TIMEOUT_MS):
+            return self._lowlevel.measure_vratio(self._source_name(channel1), self._source_name(channel2), interval)
+
+    # -- on-screen measurements (e.g. for screenshots) -------------------------------------
+
+    def show_frequency(self, channel: int | str = 1) -> None:
+        """Show the frequency of ``channel`` in the scope's measurement panel."""
+        self._lowlevel.install_measurement_frequency(self._source_name(channel))
+        self.check_errors()
+
+    def show_phase(self, channel1: int | str = 1, channel2: int | str = 2) -> None:
+        """Show the phase of ``channel1`` relative to ``channel2`` in the measurement panel."""
+        self._lowlevel.install_measurement_phase(self._source_name(channel1), self._source_name(channel2))
+        self.check_errors()
+
+    def show_vratio(self, channel1: int | str = 1, channel2: int | str = 2, interval: str = "cycle") -> None:
+        """Show the AC RMS ratio ``channel1`` / ``channel2`` (dB) in the measurement panel."""
+        self._lowlevel.install_measurement_vratio(self._source_name(channel1), self._source_name(channel2), interval)
+        self.check_errors()
+
+    def clear_measurements(self) -> None:
+        """Remove all measurements from the screen."""
+        self._lowlevel.clear_measurements()
+        self.check_errors()
 
     def measure_delay(
         self,

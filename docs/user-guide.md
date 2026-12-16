@@ -154,6 +154,17 @@ acquisition): `measure_vpp`, `measure_vmax`, `measure_vmin`, `measure_vaverage`,
 and `measure_delay(1, 2)` (seconds, `t(channel2 edge) - t(channel1 edge)`).
 A measurement the scope cannot make (e.g. no edge on screen) returns `9.9e37`.
 
+For a DUT's gain and phase (e.g. a Bode sweep, input on CH1, output on CH2):
+`measure_vratio(2, 1)` returns 20·log10(ACRMS CH2 / ACRMS CH1) in dB, over whole
+signal periods (`interval="display"` uses the full screen), and
+`measure_phase(2, 1)` the phase of CH2 relative to CH1. Small, noisy signals
+get better with averaging: `setup_acquisition("average", averages=16)`
+(back with `setup_acquisition("normal")`; also `"hresolution"` and `"peak"`).
+
+To have measurements in a screenshot, put them in the scope's measurement panel:
+`show_frequency(1)`, `show_vratio(2, 1)`, `show_phase(2, 1)`;
+`clear_measurements()` removes them all.
+
 `measure_delay` always sets the delay edges first (`:MEASure:DELay:DEFine`),
 so the result does not depend on what was configured at the front panel:
 
