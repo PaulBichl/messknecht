@@ -96,3 +96,6 @@ dmypy.json
 .AppleDouble
 .LSOverride
 *.swp
+
+# Webcam photos of the lab sign-off - never committed
+.lab-photos/

@@ -200,6 +200,11 @@ match the manual.
   hatch run test tests/integration --psu "ASRL/dev/ttyACM0::INSTR" -s
   ```
 
+- **Lab sign-off**: Claude Code (skill `.claude/skills/lab-signoff`) runs an
+  instrument's lab tests, checks what they ask to "confirm" by webcam
+  (`hatch run lab-camera`), and records the result in
+  `lab-results/<instrument>.md`. Photos stay local in `.lab-photos/`.
+
 - Unit tests cover parsing, command formatting and driver logic against the
   simulation — fast, no hardware: `hatch run test`.
 

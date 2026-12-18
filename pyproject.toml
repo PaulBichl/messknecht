@@ -26,6 +26,7 @@ dev = [
     "mypy",           # type checking
     "pytest",         # testing framework
     "pytest-cov",     # coverage plugin for pytest
+    "opencv-python-headless",  # webcam photos for the lab sign-off (tests/lab_webcam.py)
 ]
 
 ###########################################
@@ -77,6 +78,10 @@ clean = [
 
 # Runs pytest (testing framework)
 test = "pytest {args:tests}"
+
+# Webcam photo for the lab sign-off (.claude/skills/lab-signoff):
+# `hatch run lab-camera --out .lab-photos/scope/label.jpg [--camera 1]`
+lab-camera = "python -m tests.lab_webcam {args}"
 
 # Runs mypy. Includes tests/ and examples/: neither the lab tests nor the
 # examples run without hardware, so mypy is what catches a wrong driver method
