@@ -14,10 +14,26 @@ authors = [
 ]
 license = { text = "MIT" }
 keywords = ["lab-automation", "visa", "scpi", "instrument", "measurement"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: System :: Hardware :: Hardware Drivers",
+    "Typing :: Typed",
+]
 dependencies = [
     "numpy>=1.26",
     "pyvisa>=1.13",
 ]
+
+[project.urls]
+Homepage = "https://github.com/PaulBichl/messknecht"
+Documentation = "https://github.com/PaulBichl/messknecht/tree/master/docs"
+Issues = "https://github.com/PaulBichl/messknecht/issues"
 
 [project.optional-dependencies]
 dev = [
