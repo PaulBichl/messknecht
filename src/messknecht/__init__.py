@@ -11,6 +11,7 @@ Quick start::
 
 from __future__ import annotations
 
+from messknecht.bode import GainPhaseMeter, log_frequencies
 from messknecht.core.exceptions import (
     InstrumentCommandError,
     InstrumentConnectionError,
@@ -39,6 +40,7 @@ __version__ = "0.1.0"
 __all__ = [
     "CurrentRange",
     "DmmSamples",
+    "GainPhaseMeter",
     "InstrumentApplication",
     "InstrumentCommandError",
     "InstrumentConnectionError",
@@ -62,4 +64,5 @@ __all__ = [
     "TTiPL303QMDLowLevel",
     "VisaInstrument",
     "__version__",
+    "log_frequencies",
 ]

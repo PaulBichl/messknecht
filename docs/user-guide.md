@@ -257,6 +257,38 @@ Arb notes: samples are normalized to −1…+1 (`normalize=False` to forbid),
 8…1,000,000 points, repetition rate = `sample_rate / number_of_points`.
 `load_arbitrary(values, ...)` takes a Python sequence instead of a file.
 
+## Bode measurement — generator + scope
+
+`GainPhaseMeter` measures gain and phase of a DUT. Connect the generator to the
+DUT input and scope CH1, the DUT output to CH2:
+
+```python
+from messknecht import GainPhaseMeter, log_frequencies
+
+PROBE = 10.0
+wfg.set_output_load("highz")
+wfg.configure_sine(frequency=1e3, amplitude=0.1, offset=0.0)
+wfg.output(True)
+for channel in (1, 2):
+    scope.setup_channel(channel, offset=0.0, coupling="DC", probe_attenuation=PROBE, display=True)
+scope.setup_edge_trigger(source=1, level=0.0)
+
+meter = GainPhaseMeter(scope, wfg, amplitude=0.1, min_scale=1e-3 * PROBE, max_scale=5.0 * PROBE, max_amplitude=1.0)
+data = meter.sweep(log_frequencies(100, 100e3, 10), on_point=print)  # rows of f / Hz, gain / dB, phase / deg
+```
+
+- Both channels are rescaled at every point so the signal fills the screen
+  without clipping. `min_scale`/`max_scale` are the V/div limits: scope limit
+  times probe attenuation.
+- The generator amplitude starts at `amplitude` / Vpp. With `max_amplitude` it
+  is raised while the signal is noisy, with `min_amplitude` lowered while the
+  output is flattened (the DUT clips). Both are judged by the crest factor.
+- A reading the scope cannot make is repeated, then returned as `nan`.
+- `meter.measure(f)` measures one frequency. `meter.find_corner(f0, gain, step=0.99)`
+  steps down from `f0` to the first frequency 3 dB below `gain` (`step=1.01`: up).
+
+Full script: [`examples/bode_sweep.py`](../examples/bode_sweep.py).
+
 ## Multimeter — Keysight 34450A
 
 ```python
