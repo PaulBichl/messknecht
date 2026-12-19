@@ -17,6 +17,7 @@ src/messknecht/
 │   ├── keysight_dsox3000t.py
 │   ├── keysight_33500b.py
 │   └── keysight_34450a.py
+├── bode.py                      # GainPhaseMeter: gain/phase with generator + scope
 └── main.py                      # python -m messknecht → list VISA resources
 ```
 
@@ -64,6 +65,12 @@ user ──> Application layer (TTiPL303QMD)          "composed, user friendly"
   calls `check_errors()` once at the end of each configure-style method.
 - Keep it small and opinionated. Anything exotic stays available via
   `instrument.lowlevel`.
+
+### Measurements with several instruments
+
+`bode.py` sits on top of the drivers: `GainPhaseMeter` takes an already
+connected scope and generator and uses only their application layer. It owns no
+sessions and sends no SCPI itself, so new commands still belong in the drivers.
 
 ### How much functionality?
 

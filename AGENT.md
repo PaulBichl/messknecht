@@ -34,6 +34,7 @@ src/messknecht/
 │   ├── keysight_dsox3000t.py
 │   ├── keysight_33500b.py
 │   └── keysight_34450a.py
+├── bode.py                   # GainPhaseMeter: gain/phase with generator + scope
 └── main.py                   # python -m messknecht → list VISA resources
 
 tests/

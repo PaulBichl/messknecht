@@ -15,6 +15,7 @@ Supported instruments:
 - Two layers per instrument: a user friendly application layer plus a thin,
   fully accessible low level SCPI wrapper
 - Errors are exceptions (`MessknechtError` hierarchy) — no hidden logging
+- Bode measurement (gain and phase) with generator and scope: `GainPhaseMeter`
 - Built-in simulation mode (`simulate=true`) to develop scripts without hardware
 
 ## Installation
