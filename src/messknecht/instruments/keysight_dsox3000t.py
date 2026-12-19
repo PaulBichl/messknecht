@@ -63,6 +63,19 @@ _POINTS_MODES = {"NORMAL": "NORMal", "MAXIMUM": "MAXimum", "RAW": "RAW"}
 _IMAGE_FORMATS = {".png": "PNG", ".bmp": "BMP"}
 
 
+def round_scale(scale: float) -> float:
+    """Round a V/div or s/div value up to the next 1-2-5 step (0.03 -> 0.05), like the scope's knobs.
+
+    Up, so that a signal that fits on the screen still does.
+    """
+    if not 0 < scale < math.inf:
+        msg = f"Scale must be positive and finite, got {scale}"
+        raise ValueError(msg)
+    exponent = math.floor(math.log10(scale))
+    steps = (float(f"{mantissa}e{exponent}") for mantissa in (1, 2, 5, 10, 20))
+    return next(step for step in steps if step >= scale * (1 - 1e-6))  # tolerance: float noise in the argument
+
+
 @dataclasses.dataclass(frozen=True)
 class WaveformPreamble:
     """Decoded ``:WAVeform:PREamble?`` response."""
@@ -661,6 +674,8 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
     ) -> None:
         """Basic vertical setup of one analog channel (only given values are set).
 
+        ``scale`` (V/div) is rounded up to a 1-2-5 step (:func:`round_scale`); use
+        ``lowlevel.set_channel_scale`` for an exact value.
         A ``label`` is also switched visible on screen (``:DISPlay:LABel ON``).
         """
         lowlevel = self._lowlevel
@@ -674,15 +689,19 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
         if coupling is not None:
             lowlevel.set_channel_coupling(channel, coupling)
         if scale is not None:
-            lowlevel.set_channel_scale(channel, scale)
+            lowlevel.set_channel_scale(channel, round_scale(scale))
         if offset is not None:
             lowlevel.set_channel_offset(channel, offset)
         self.check_errors()
 
     def setup_timebase(self, scale: float | None = None, position: float | None = None) -> None:
-        """Basic horizontal setup (seconds/division, trigger position offset)."""
+        """Basic horizontal setup (seconds/division, trigger position offset).
+
+        ``scale`` is rounded up to a 1-2-5 step (:func:`round_scale`); use
+        ``lowlevel.set_timebase_scale`` for an exact value.
+        """
         if scale is not None:
-            self._lowlevel.set_timebase_scale(scale)
+            self._lowlevel.set_timebase_scale(round_scale(scale))
         if position is not None:
             self._lowlevel.set_timebase_position(position)
         self.check_errors()

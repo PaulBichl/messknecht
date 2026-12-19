@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from messknecht import KeysightDSOX3000T
+from messknecht.instruments.keysight_dsox3000t import round_scale
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -96,6 +97,42 @@ def test_setup_channel_and_timebase(sim_scope: KeysightDSOX3000T) -> None:
     assert ":CHANnel1:COUPling DC" in log
     assert ":CHANnel1:PROBe 10" in log
     assert ":TIMebase:SCALe 0.001" in log
+
+
+@pytest.mark.parametrize(
+    ("scale", "rounded"),
+    [
+        (1e-3, 1e-3),
+        (2e-3, 2e-3),
+        (5e-9, 5e-9),
+        (0.03, 0.05),
+        (0.21, 0.5),
+        (6.0, 10.0),
+        (0.99, 1.0),
+        (0.1 * 3 - 0.1, 0.2),  # 0.20000000000000004
+        (1e-3 * 0.9999999999, 1e-3),
+    ],
+)
+def test_round_scale(scale: float, rounded: float) -> None:
+    assert round_scale(scale) == rounded
+
+
+@pytest.mark.parametrize("scale", [0.0, -1.0, float("inf"), float("nan")])
+def test_round_scale_invalid(scale: float) -> None:
+    with pytest.raises(ValueError, match="Scale must be positive"):
+        round_scale(scale)
+
+
+def test_setup_rounds_scales_but_lowlevel_is_exact(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.setup_channel(1, scale=0.0167)
+    sim_scope.setup_timebase(scale=150e-6)
+    sim_scope.lowlevel.set_channel_scale(1, 0.0167)
+    log = _log(sim_scope)
+    assert [c for c in log if ":SCALe" in c] == [
+        ":CHANnel1:SCALe 0.02",
+        ":TIMebase:SCALe 0.0002",
+        ":CHANnel1:SCALe 0.0167",
+    ]
 
 
 def test_setup_edge_trigger(sim_scope: KeysightDSOX3000T) -> None:

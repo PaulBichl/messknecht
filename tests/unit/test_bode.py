@@ -88,19 +88,27 @@ def test_measure_sets_generator_and_timebase(
     scope_session.log.clear()
     meter.measure(2e3)
     assert wfg_session.log == expected
-    # 3 periods of 2 kHz on 10 divisions
+    # at least 3 periods of 2 kHz on 10 divisions: 150 us/div -> 200 us/div
     timebase = next(command for command in scope_session.log if command.startswith(":TIMebase:SCALe"))
-    assert float(timebase.split()[1]) == pytest.approx(150e-6)
+    assert float(timebase.split()[1]) == 200e-6
     assert ":DIGitize" in scope_session.log
 
 
-@pytest.mark.parametrize("gain", [100.0, 0.01])
-def test_output_is_rescaled_to_target(
-    monkeypatch: pytest.MonkeyPatch, sim_scope: KeysightDSOX3000T, sim_wfg: Keysight33500B, gain: float
+@pytest.mark.parametrize(
+    ("gain", "scale"),
+    [
+        (100.0, 20.0),  # peak 50 V / 3 div = 16.7 V/div
+        (1.0, 0.2),
+        (0.01, 2e-3),
+        (1.26, 0.2),  # peak 3.15 div: within the tolerance, stays at 0.2 V/div
+    ],
+)
+def test_output_scale_is_a_1_2_5_step(
+    monkeypatch: pytest.MonkeyPatch, sim_scope: KeysightDSOX3000T, sim_wfg: Keysight33500B, gain: float, scale: float
 ) -> None:
     meter = make_meter(monkeypatch, sim_scope, sim_wfg, dut=lambda f: complex(gain), max_scale=50.0)
     meter.measure(1e3)
-    assert meter.out_scale == pytest.approx(gain * 0.5 / meter.target_div, rel=0.34)
+    assert meter.out_scale == scale
 
 
 def test_invalid_reading_is_retried_then_nan(

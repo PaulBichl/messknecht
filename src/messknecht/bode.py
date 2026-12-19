@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from messknecht.instruments.keysight_dsox3000t import round_scale
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
@@ -31,6 +33,9 @@ INVALID_READING = 9.0e37
 #: Half the screen height in divisions (8 vertical divisions, offset 0 in the middle).
 HALF_SCREEN_DIV = 4.0
 
+#: A peak may exceed the target by this factor before the V/div changes (no toggling between two steps).
+TARGET_TOLERANCE = 1.1
+
 
 def log_frequencies(f_start: float, f_stop: float, points_per_decade: float) -> np.ndarray:
     """Logarithmically spaced frequencies from ``f_start`` to ``f_stop`` (both included)."""
@@ -42,10 +47,11 @@ class GainPhaseMeter:
     """Measures gain and phase of a DUT at single frequencies.
 
     The channels must be set up beforehand (probe, coupling, labels) with offset 0;
-    the generator output must be on. Per frequency the timebase shows ``periods``
-    signal periods, both channels are rescaled so the signal peaks fill about
-    ``target_div`` of the 4 half-screen divisions, and the generator amplitude is
-    adapted to the signal quality (see :meth:`fit_amplitude`).
+    the generator output must be on. Per frequency the timebase shows at least
+    ``periods`` signal periods, both channels are rescaled so the signal peaks fill
+    up to ``target_div`` of the 4 half-screen divisions, and the generator amplitude
+    is adapted to the signal quality (see :meth:`fit_amplitude`). V/div and s/div are
+    always 1-2-5 steps.
 
     Everything is decided from what the scope shows; nothing assumes a DUT model.
 
@@ -61,8 +67,8 @@ class GainPhaseMeter:
         min_amplitude: Smallest amplitude / Vpp for distorted outputs; ``None`` = ``amplitude`` (no lowering).
         crest_limits: Crest factor Vpp / Vrms(AC) range taken as a clean sine (ideal 2.83);
             below means a flattened (clipped) output, above means noise.
-        target_div: Signal peak / divisions after rescaling.
-        periods: Signal periods on screen.
+        target_div: Largest signal peak / divisions after rescaling.
+        periods: Smallest number of signal periods on screen.
         settle_s: Wait after a frequency or amplitude change.
     """
 
@@ -98,7 +104,7 @@ class GainPhaseMeter:
         self.frequency = 1e3
         self.used_amplitude = amplitude  # amplitude of the last measured point
         # V/div per channel, kept between points
-        self.scales = {ch_in: max(amplitude / 2 / target_div, min_scale), ch_out: 0.2}
+        self.scales = {ch_in: round_scale(max(amplitude / 2 / target_div, min_scale)), ch_out: 0.2}
 
     @property
     def out_scale(self) -> float:
@@ -131,12 +137,17 @@ class GainPhaseMeter:
         """Whether ``peak`` reaches the screen edge (the scope's ADC range) of ``channel``."""
         return peak >= 0.97 * HALF_SCREEN_DIV * self.scales[channel]
 
+    def _limit_scale(self, scale: float) -> float:
+        """``scale`` within ``min_scale`` .. ``max_scale``, as a 1-2-5 step."""
+        return round_scale(min(max(scale, self.min_scale), self.max_scale))
+
     def fit_channels(self, channels: tuple[int, ...] | None = None, max_iterations: int = 8) -> dict[int, float]:
-        """Rescale ``channels`` (default both) until none clips and each peak is near ``target_div``.
+        """Rescale ``channels`` (default both) until none clips and each peak fits ``target_div``.
 
         A clipped channel (peak at the screen edge, or no valid reading) is zoomed out
-        by a factor of 4, otherwise the V/div is set to peak / ``target_div``. All
-        channels share one acquisition per iteration. Returns the V/div per channel.
+        by a factor of 4, otherwise the V/div is set to peak / ``target_div``, both
+        rounded up to a 1-2-5 step. All channels share one acquisition per iteration.
+        Returns the V/div per channel.
         """
         channels = (self.ch_in, self.ch_out) if channels is None else channels
         for _ in range(max_iterations):
@@ -148,11 +159,12 @@ class GainPhaseMeter:
                 scale = self.scales[ch]
                 peak = self.peak(ch)
                 if self.is_clipped(ch, peak):
-                    new = min(scale * 4, self.max_scale)
+                    smallest = largest = self._limit_scale(scale * 4)
                 else:
-                    new = min(max(peak / self.target_div, self.min_scale), self.max_scale)
-                if not 0.75 < new / scale < 1.33:
-                    self.scales[ch] = new
+                    smallest = self._limit_scale(peak / self.target_div / TARGET_TOLERANCE)
+                    largest = self._limit_scale(peak / self.target_div)
+                if not smallest <= scale <= largest:
+                    self.scales[ch] = largest
                     done = False
             if done:
                 break

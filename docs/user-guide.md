@@ -194,6 +194,9 @@ Notes:
   `setup_channel(1, scale=0.5, coupling="dc", label="VOUT")`, `setup_timebase(scale=1e-3)`,
   `setup_edge_trigger(source=1, level=0.5, slope="positive")`, `autoscale()`,
   `run()/stop()/single()/digitize()`.
+- `setup_channel` and `setup_timebase` round `scale` up to the next 1-2-5 step
+  (0.03 → 0.05 V/div), like the scope's knobs. For an exact value use
+  `scope.lowlevel.set_channel_scale(1, 0.03)` / `set_timebase_scale(...)`.
 - `initialize(..., option_string="set_date_time=true")` (or `SetDateTime=true`)
   sets the scope clock to this PC's local time after connecting, so the time
   stamps in screenshots and saved files are right. `scope.set_date_time()` does
@@ -278,7 +281,7 @@ data = meter.sweep(log_frequencies(100, 100e3, 10), on_point=print)  # rows of f
 ```
 
 - Both channels are rescaled at every point so the signal fills the screen
-  without clipping. `min_scale`/`max_scale` are the V/div limits: scope limit
+  without clipping, always in 1-2-5 steps. `min_scale`/`max_scale` are the V/div limits: scope limit
   times probe attenuation.
 - The generator amplitude starts at `amplitude` / Vpp. With `max_amplitude` it
   is raised while the signal is noisy, with `min_amplitude` lowered while the
