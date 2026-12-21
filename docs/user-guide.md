@@ -182,6 +182,26 @@ scope.measure_delay(1, 2, slope2="falling")  # rising -> falling
 scope.measure_delay(1, 2, edge1=1, edge2=2)  # 1st CH1 edge -> 2nd CH2 edge
 ```
 
+The scope's cursors can be placed from a script; they show up on the screen
+and in screenshots, and the scope computes the differences:
+
+```python
+scope.setup_cursors("manual", source=1)       # X and Y cursors on CH1
+scope.place_cursor(1, x=-1e-3, y=0.5)         # cursor 1: time (s), voltage (V)
+scope.place_cursor(2, x=1e-3, y=2.0)
+cursors = scope.read_cursors()
+print(cursors.dx, cursors.inverse_dx, cursors.dy)   # 2 ms, 500 Hz, 1.5 V
+
+scope.setup_cursors("track", source=1)        # Y follows the waveform at X
+scope.place_cursor(1, x=0.0)
+print(scope.read_cursors().y1)                # CH1 voltage at the trigger
+scope.setup_cursors("off")
+```
+
+Times are relative to the trigger. `read_cursors()` also sees cursors moved at
+the front panel. Separate sources for the two cursors (e.g. a delay from CH1 to
+CH2) need track mode: `setup_cursors("track", source=1, source2=2)`.
+
 Notes:
 
 - `save_waveform_csv(..., acquire=True)` (default) runs one fresh acquisition

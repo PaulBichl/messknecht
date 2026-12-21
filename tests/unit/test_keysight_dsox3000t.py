@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from messknecht import KeysightDSOX3000T
+from messknecht import KeysightDSOX3000T, ScopeCursors
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -317,3 +317,103 @@ def test_on_screen_measurements(sim_scope: KeysightDSOX3000T) -> None:
     assert ":MEASure:FREQuency CHANnel1" in log
     assert ":MEASure:VRATio CYCLe,CHANnel2,CHANnel1" in log
     assert ":MEASure:PHASe CHANnel2,CHANnel1" in log
+
+
+def test_setup_cursors_manual(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.setup_cursors("manual", source=2)
+    log = _log(sim_scope)
+    commands = [
+        ":MARKer:MODE MANual",
+        ":MARKer:XUNits SEConds",
+        ":MARKer:YUNits BASE",
+        ":MARKer:X1Y1source CHANnel2",
+        ":MARKer:X2Y2source CHANnel2",
+    ]
+    # Mode first: a source command outside WAVeform mode would switch to MANual anyway.
+    assert [line for line in log if line.startswith(":MARKer")] == commands
+
+
+def test_setup_cursors_track_with_two_sources(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.setup_cursors("track", source=1, source2=3)
+    log = _log(sim_scope)
+    assert log.index(":MARKer:MODE WAVeform") < log.index(":MARKer:X1Y1source CHANnel1")
+    assert ":MARKer:X2Y2source CHANnel3" in log
+
+
+def test_setup_cursors_off(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.setup_cursors("off")
+    assert [line for line in _log(sim_scope) if line.startswith(":MARKer")] == [":MARKer:MODE OFF"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "source2", "match"),
+    [("measurement", None, "cursor mode"), ("manual", 2, "track"), ("track", 5, "Channel")],
+)
+def test_setup_cursors_rejects_invalid(
+    sim_scope: KeysightDSOX3000T, mode: str, source2: int | None, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim_scope.setup_cursors(mode, source=1, source2=source2)
+
+
+def test_place_cursor(sim_scope: KeysightDSOX3000T) -> None:
+    sim_scope.place_cursor(1, x=-1.5e-3, y=0.25)
+    sim_scope.place_cursor(2, x=2e-3)
+    marker_commands = [line for line in _log(sim_scope) if line.startswith(":MARKer")]
+    assert marker_commands == [":MARKer:X1Position -0.0015", ":MARKer:Y1Position 0.25", ":MARKer:X2Position 0.002"]
+
+
+@pytest.mark.parametrize(("cursor", "x", "match"), [(3, 0.0, "Cursor"), (1, None, "x, y")])
+def test_place_cursor_rejects_invalid(sim_scope: KeysightDSOX3000T, cursor: int, x: float | None, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim_scope.place_cursor(cursor, x=x)
+
+
+def test_read_cursors(sim_scope: KeysightDSOX3000T) -> None:
+    cursors = sim_scope.read_cursors()
+    # Simulation: fixed mode/source answers, positions are the generic float default.
+    assert cursors.mode == "manual"
+    assert cursors.source1 == cursors.source2 == "CHAN1"
+    assert all(isinstance(value, float) for value in (cursors.x1, cursors.x2, cursors.y1, cursors.y2))
+    log = _log(sim_scope)
+    for query in (":MARKer:MODE?", ":MARKer:X1Y1source?", ":MARKer:X2Position?", ":MARKer:Y2Position?"):
+        assert query in log
+
+
+def test_read_cursors_when_off_skips_positions(sim_scope: KeysightDSOX3000T, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sim_scope.lowlevel, "get_marker_mode", lambda: "OFF")
+    cursors = sim_scope.read_cursors()
+    assert cursors.mode == "off"
+    assert cursors.x1 is None
+    assert cursors.dx is None
+    assert not any("Position?" in line for line in _log(sim_scope))
+
+
+def test_scope_cursors_deltas() -> None:
+    cursors = ScopeCursors("manual", "CHAN1", "CHAN1", x1=-1e-3, x2=1e-3, y1=0.5, y2=2.0)
+    assert cursors.dx == pytest.approx(2e-3)
+    assert cursors.inverse_dx == pytest.approx(500.0)
+    assert cursors.dy == pytest.approx(1.5)
+    same = ScopeCursors("track", "CHAN1", "CHAN2", x1=1e-3, x2=1e-3, y1=None, y2=None)
+    assert same.inverse_dx is None
+    assert same.dy is None
+
+
+def test_marker_lowlevel_keywords(sim_scope: KeysightDSOX3000T) -> None:
+    lowlevel = sim_scope.lowlevel
+    lowlevel.set_marker_mode("hex")
+    lowlevel.set_marker_x_units("hertz")
+    lowlevel.set_marker_y_units("percent")
+    lowlevel.get_marker_x_delta()
+    lowlevel.get_marker_y_delta()
+    log = _log(sim_scope)
+    for command in (
+        ":MARKer:MODE HEX",
+        ":MARKer:XUNits HERTz",
+        ":MARKer:YUNits PERCent",
+        ":MARKer:XDELta?",
+        ":MARKer:YDELta?",
+    ):
+        assert command in log
+    with pytest.raises(ValueError, match="X cursor unit"):
+        lowlevel.set_marker_x_units("volts")

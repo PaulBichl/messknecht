@@ -30,6 +30,7 @@ from messknecht.instruments.keysight_34450a import DmmSamples, Keysight34450A, K
 from messknecht.instruments.keysight_dsox3000t import (
     KeysightDSOX3000T,
     KeysightDSOX3000TLowLevel,
+    ScopeCursors,
     ScopeWaveform,
 )
 from messknecht.instruments.tti_pl303qmd import CurrentRange, TTiPL303QMD, TTiPL303QMDLowLevel
@@ -56,6 +57,7 @@ __all__ = [
     "NotInitializedError",
     "OptionStringError",
     "OverloadError",
+    "ScopeCursors",
     "ScopeWaveform",
     "SimulationError",
     "TTiPL303QMD",
