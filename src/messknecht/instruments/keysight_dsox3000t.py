@@ -3,8 +3,8 @@
 Scope of this driver (deliberately small): complex triggering, resolution and
 channel alignment are best done interactively at the instrument. The
 application layer focuses on what you want to automate afterwards - basic
-channel/timebase/trigger setup, acquisition control, saving waveforms to CSV
-and taking screenshots.
+channel/timebase/trigger setup, acquisition control, saving waveforms to CSV,
+taking screenshots and placing the cursors.
 
 Waveform scaling (manual, ``:WAVeform:PREamble``)::
 
@@ -62,6 +62,43 @@ _MEASURE_INTERVALS = {"CYCLE": "CYCLe", "DISPLAY": "DISPlay"}
 _POINTS_MODES = {"NORMAL": "NORMal", "MAXIMUM": "MAXimum", "RAW": "RAW"}
 _IMAGE_FORMATS = {".png": "PNG", ".bmp": "BMP"}
 
+#: Cursors X1/Y1 and X2/Y2 (``:MARKer`` commands).
+CURSOR_COUNT = 2
+_MARKER_MODES = {
+    "OFF": "OFF",
+    "MEASUREMENT": "MEASurement",
+    "MEAS": "MEASurement",
+    "MANUAL": "MANual",
+    "MAN": "MANual",
+    "WAVEFORM": "WAVeform",
+    "WAV": "WAVeform",
+    "BINARY": "BINary",
+    "BIN": "BINary",
+    "HEX": "HEX",
+}
+_MARKER_X_UNITS = {
+    "SECONDS": "SEConds",
+    "SEC": "SEConds",
+    "HERTZ": "HERTz",
+    "HERT": "HERTz",
+    "DEGREES": "DEGRees",
+    "DEGR": "DEGRees",
+    "PERCENT": "PERCent",
+    "PERC": "PERCent",
+}
+_MARKER_Y_UNITS = {"BASE": "BASE", "PERCENT": "PERCent", "PERC": "PERCent"}
+#: User facing cursor modes of :meth:`KeysightDSOX3000T.setup_cursors` -> ``:MARKer:MODE``.
+_CURSOR_MODES = {"OFF": "OFF", "MANUAL": "MANual", "TRACK": "WAVeform"}
+#: ``:MARKer:MODE?`` answers -> mode names of :class:`ScopeCursors`.
+_CURSOR_MODE_NAMES = {
+    "OFF": "off",
+    "MAN": "manual",
+    "WAV": "track",
+    "MEAS": "measurement",
+    "BIN": "binary",
+    "HEX": "hex",
+}
+
 
 @dataclasses.dataclass(frozen=True)
 class WaveformPreamble:
@@ -87,6 +124,49 @@ class ScopeWaveform:
     time: np.ndarray
     voltage: np.ndarray
     preamble: WaveformPreamble
+
+
+@dataclasses.dataclass(frozen=True)
+class ScopeCursors:
+    """The scope's cursors as read back by :meth:`KeysightDSOX3000T.read_cursors`.
+
+    Positions are ``None`` while the scope has no cursor positions (mode
+    ``"off"``, ``"binary"`` or ``"hex"``).
+    """
+
+    mode: str  #: "off", "manual", "track", "measurement", "binary" or "hex"
+    source1: str  #: source of X1/Y1 as the scope names it, e.g. "CHAN1"; "NONE" when off
+    source2: str  #: source of X2/Y2
+    x1: float | None  #: seconds
+    x2: float | None  #: seconds
+    y1: float | None  #: unit of source1 (Volts for a channel)
+    y2: float | None  #: unit of source2
+
+    @property
+    def dx(self) -> float | None:
+        """``x2 - x1`` in seconds (the scope's ΔX)."""
+        return None if self.x1 is None or self.x2 is None else self.x2 - self.x1
+
+    @property
+    def dy(self) -> float | None:
+        """``y2 - y1`` (the scope's ΔY)."""
+        return None if self.y1 is None or self.y2 is None else self.y2 - self.y1
+
+    @property
+    def inverse_dx(self) -> float | None:
+        """``1 / dx`` in Hertz (the scope's 1/ΔX); ``None`` when ``dx`` is missing or zero."""
+        dx = self.dx
+        return None if not dx else 1.0 / dx
+
+
+def _keyword(table: dict[str, str], value: str, what: str) -> str:
+    """Look up the SCPI keyword for ``value`` (case-insensitive); ``ValueError`` if unknown."""
+    keyword = table.get(value.strip().upper())
+    if keyword is None:
+        allowed = ", ".join(sorted({word.lower() for word in table.values()}))
+        msg = f"Invalid {what} {value!r}; allowed: {allowed}"
+        raise ValueError(msg)
+    return keyword
 
 
 def _tiny_png() -> bytes:
@@ -117,7 +197,9 @@ class _KeysightDSOX3000TSimulation(SimulationBackend):
     a generic default the way numeric queries can. Apart from a canned ``*OPT?``
     response it models nothing else: the
     only state is the requested point count so that ``get_waveform(points=N)``
-    returns ``N`` samples; all setup writes are logged and ignored. The frame is
+    returns ``N`` samples; all setup writes are logged and ignored. The cursor
+    mode and source queries get fixed answers (manual, channel 1); cursor
+    positions fall back to the generic float default. The frame is
     always WORD format (matching what :meth:`KeysightDSOX3000T.get_waveform`
     requests) with a +/-3 V, 3-cycle sine.
     """
@@ -162,6 +244,10 @@ class _KeysightDSOX3000TSimulation(SimulationBackend):
             return str(self._points())
         if normalized.startswith(("TIM:MODE", "TIMEBASE:MODE")):
             return "MAIN"
+        if normalized.startswith(("MARK:MODE", "MARKER:MODE")):
+            return "MAN"
+        if re.match(r"MARK(?:ER)?:X[12]Y[12]", normalized):
+            return "CHAN1"
         return None
 
     def handle_query_binary(self, command: str) -> bytes | None:
@@ -538,6 +624,79 @@ class KeysightDSOX3000TLowLevel(VisaInstrument):
         """
         mode = "AUTO" if auto_edges else "MANual"
         return self.query_float(f":MEASure:DELay? {mode},{source1},{source2}", sim_value=0.0)
+
+    # -- cursors (markers) ---------------------------------------------------------------
+    # Position queries need the cursors on (MANual or WAVeform), or the scope reports an error.
+
+    @staticmethod
+    def _cursor(cursor: int) -> int:
+        if not 1 <= cursor <= CURSOR_COUNT:
+            msg = f"Cursor must be 1..{CURSOR_COUNT}, got {cursor}"
+            raise ValueError(msg)
+        return cursor
+
+    def set_marker_mode(self, mode: str) -> None:
+        """``:MARKer:MODE {OFF|MEASurement|MANual|WAVeform|BINary|HEX}``.
+
+        ``WAVeform``: the Y cursors track the waveform at the X cursors.
+        """
+        self.write(f":MARKer:MODE {_keyword(_MARKER_MODES, mode, 'marker mode')}")
+
+    def get_marker_mode(self) -> str:
+        """``:MARKer:MODE?`` - ``OFF``, ``MEAS``, ``MAN``, ``WAV``, ``BIN`` or ``HEX``."""
+        return self.query(":MARKer:MODE?").upper()
+
+    def set_marker_source(self, cursor: int, source: str) -> None:
+        """``:MARKer:X<n>Y<n>source <source>`` - source of cursor pair n (``CHANnel<n>``, ``FUNCtion<m>``, ...).
+
+        Unless the mode is WAVeform, this sets MANual mode and the source of
+        *both* cursor pairs.
+        """
+        n = self._cursor(cursor)
+        self.write(f":MARKer:X{n}Y{n}source {source}")
+
+    def get_marker_source(self, cursor: int) -> str:
+        """``:MARKer:X<n>Y<n>source?`` - e.g. ``CHAN1``, ``FUNC``, ``WMEM1``; ``NONE`` when off."""
+        n = self._cursor(cursor)
+        return self.query(f":MARKer:X{n}Y{n}source?").upper()
+
+    def set_marker_x_position(self, cursor: int, position: float) -> None:
+        """``:MARKer:X<n>Position <position>`` - X cursor n, in X units (seconds).
+
+        Sets MANual mode unless the mode is WAVeform.
+        """
+        self.write(f":MARKer:X{self._cursor(cursor)}Position {scpi_number(position)}")
+
+    def get_marker_x_position(self, cursor: int) -> float:
+        """``:MARKer:X<n>Position?`` - X cursor n, in X units (seconds)."""
+        return self.query_float(f":MARKer:X{self._cursor(cursor)}Position?", sim_value=0.0)
+
+    def set_marker_y_position(self, cursor: int, position: float) -> None:
+        """``:MARKer:Y<n>Position <position>`` - Y cursor n, in the source's unit (Volts).
+
+        Sets MANual mode; not possible in WAVeform mode.
+        """
+        self.write(f":MARKer:Y{self._cursor(cursor)}Position {scpi_number(position)}")
+
+    def get_marker_y_position(self, cursor: int) -> float:
+        """``:MARKer:Y<n>Position?`` - Y cursor n, in the source's unit (Volts)."""
+        return self.query_float(f":MARKer:Y{self._cursor(cursor)}Position?", sim_value=0.0)
+
+    def get_marker_x_delta(self) -> float:
+        """``:MARKer:XDELta?`` - X2 - X1."""
+        return self.query_float(":MARKer:XDELta?", sim_value=0.0)
+
+    def get_marker_y_delta(self) -> float:
+        """``:MARKer:YDELta?`` - Y2 - Y1."""
+        return self.query_float(":MARKer:YDELta?", sim_value=0.0)
+
+    def set_marker_x_units(self, units: str) -> None:
+        """``:MARKer:XUNits {SEConds|HERTz|DEGRees|PERCent}`` - unit of the X positions and XDELta."""
+        self.write(f":MARKer:XUNits {_keyword(_MARKER_X_UNITS, units, 'X cursor unit')}")
+
+    def set_marker_y_units(self, units: str) -> None:
+        """``:MARKer:YUNits {BASE|PERCent}`` - BASE: the source's unit (Volts for a channel)."""
+        self.write(f":MARKer:YUNits {_keyword(_MARKER_Y_UNITS, units, 'Y cursor unit')}")
 
 
 class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
@@ -979,3 +1138,88 @@ class KeysightDSOX3000T(InstrumentApplication[KeysightDSOX3000TLowLevel]):
             return lowlevel.measure_delay(
                 self._source_name(channel1), self._source_name(channel2), auto_edges=edge1 == 0
             )
+
+    # -- cursors ------------------------------------------------------------------------------
+
+    def setup_cursors(self, mode: str = "manual", source: int | str = 1, source2: int | str | None = None) -> None:
+        """Switch the scope's cursors on or off and choose what they measure.
+
+        The X cursors are set in seconds and the Y cursors in the source's unit
+        (Volts for a channel), whatever was selected at the front panel.
+
+        Args:
+            mode: ``"manual"`` (X and Y cursors placed freely), ``"track"`` (the
+                Y cursors follow the waveform at the X cursors) or ``"off"``.
+            source: Channel (or raw source like ``"FUNCtion1"``) of cursor 1,
+                and of cursor 2 unless ``source2`` is given. Must be on screen.
+            source2: Separate source of cursor 2, e.g. for a delay between two
+                channels; only in ``"track"`` mode.
+
+        Raises:
+            ValueError: If ``mode`` is unknown, or ``source2`` differs from
+                ``source`` in ``"manual"`` mode (the scope uses one source there).
+        """
+        keyword = _keyword(_CURSOR_MODES, mode, "cursor mode")
+        source1_name = self._source_name(source)
+        source2_name = source1_name if source2 is None else self._source_name(source2)
+        if keyword == "MANual" and source2_name != source1_name:
+            msg = f"Separate cursor sources need mode 'track', got mode {mode!r}"
+            raise ValueError(msg)
+        lowlevel = self._lowlevel
+        lowlevel.set_marker_mode(keyword)
+        if keyword != "OFF":
+            lowlevel.set_marker_x_units("SEConds")
+            lowlevel.set_marker_y_units("BASE")
+            lowlevel.set_marker_source(1, source1_name)
+            lowlevel.set_marker_source(2, source2_name)
+        self.check_errors()
+
+    def place_cursor(self, cursor: int, x: float | None = None, y: float | None = None) -> None:
+        """Move cursor 1 or 2 on the scope screen.
+
+        Placing a cursor switches the cursors on in ``"manual"`` mode unless they
+        are in ``"track"`` mode (see :meth:`setup_cursors`).
+
+        Args:
+            cursor: 1 (X1/Y1) or 2 (X2/Y2).
+            x: Time in seconds (relative to the trigger); ``None`` keeps it.
+            y: Value in the source's unit (Volts); ``None`` keeps it. Not
+                possible in ``"track"`` mode, where the scope sets Y.
+
+        Raises:
+            ValueError: If ``cursor`` is not 1 or 2, or neither ``x`` nor ``y`` is given.
+            InstrumentCommandError: If the scope rejects the position (e.g. ``y``
+                in ``"track"`` mode).
+        """
+        if x is None and y is None:
+            msg = "Give x, y or both"
+            raise ValueError(msg)
+        lowlevel = self._lowlevel
+        if x is not None:
+            lowlevel.set_marker_x_position(cursor, x)
+        if y is not None:
+            lowlevel.set_marker_y_position(cursor, y)
+        self.check_errors()
+
+    def read_cursors(self) -> ScopeCursors:
+        """Read the cursors as the scope shows them, also after changes at the front panel.
+
+        Returns:
+            :class:`ScopeCursors` with mode, sources, positions and the deltas.
+        """
+        lowlevel = self._lowlevel
+        answer = lowlevel.get_marker_mode()
+        mode = _CURSOR_MODE_NAMES.get(answer, answer.lower())
+        source1 = lowlevel.get_marker_source(1)
+        source2 = lowlevel.get_marker_source(2)
+        if mode not in {"manual", "track", "measurement"}:
+            return ScopeCursors(mode, source1, source2, None, None, None, None)
+        return ScopeCursors(
+            mode=mode,
+            source1=source1,
+            source2=source2,
+            x1=lowlevel.get_marker_x_position(1),
+            x2=lowlevel.get_marker_x_position(2),
+            y1=lowlevel.get_marker_y_position(1),
+            y2=lowlevel.get_marker_y_position(2),
+        )

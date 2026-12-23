@@ -125,5 +125,40 @@ def test_averaging_ratio_and_on_screen_measurements(scope: KeysightDSOX3000T, tm
     assert abs(ratio) < 1.0
 
 
+def test_cursors(scope: KeysightDSOX3000T, tmp_path: Path) -> None:
+    # Positions from the displayed CH1 data, so they are on screen whatever the timebase.
+    waveform = scope.get_waveform(1)
+    start, stop = float(waveform.time[0]), float(waveform.time[-1])
+    low, high = float(waveform.voltage.min()), float(waveform.voltage.max())
+    x1, x2 = start + 0.25 * (stop - start), start + 0.75 * (stop - start)
+    y1, y2 = low + 0.25 * (high - low), low + 0.75 * (high - low)
+    try:
+        scope.setup_cursors("manual", source=1)
+        scope.place_cursor(1, x=x1, y=y1)
+        scope.place_cursor(2, x=x2, y=y2)
+        manual = scope.read_cursors()
+        target = scope.screenshot(tmp_path / "scope_cursors.png")
+
+        scope.setup_cursors("track", source=1)
+        scope.place_cursor(1, x=x1)
+        tracked = scope.read_cursors()
+    finally:
+        scope.setup_cursors("off")
+    print(f"\nManual: {manual}")
+    print(f"Screenshot saved to {target} - please check: X1/X2 at 1/4 and 3/4 of the screen width,")
+    print("Y1/Y2 at 1/4 and 3/4 of the CH1 signal height")
+    print(f"Track: {tracked} (Y1 should be the CH1 voltage at X1)")
+    assert manual.mode == "manual"
+    assert manual.source1 == "CHAN1"
+    span, height = stop - start, high - low
+    assert manual.x1 == pytest.approx(x1, abs=0.01 * span)
+    assert manual.x2 == pytest.approx(x2, abs=0.01 * span)
+    assert manual.y1 == pytest.approx(y1, abs=0.02 * height)
+    assert manual.y2 == pytest.approx(y2, abs=0.02 * height)
+    assert tracked.mode == "track"
+    assert tracked.y1 is not None
+    assert low - 0.1 * height <= tracked.y1 <= high + 0.1 * height
+
+
 def test_no_pending_instrument_errors(scope: KeysightDSOX3000T) -> None:
     scope.check_errors()
